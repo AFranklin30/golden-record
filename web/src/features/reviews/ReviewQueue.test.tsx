@@ -197,4 +197,77 @@ describe('review decision', () => {
     renderReview(confirmedId);
     expect(await screen.findByText(/by reviewer@example\.com/)).toBeInTheDocument();
   });
+
+  test('shows Not scored when confidence_score is null, never null or 0', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, {
+      ...review(pendingId, 'pending', 'Jordan Taylor', 'Jordan Taylor'),
+      confidence_score: null,
+    })));
+    renderReview(pendingId);
+    expect(await screen.findByText(/Score: Not scored\./)).toBeInTheDocument();
+    expect(screen.queryByText(/score of null/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/score of 0/i)).not.toBeInTheDocument();
+  });
+
+  test('multi-candidate review renders all candidates and sends candidate_fan_id on confirm', async () => {
+    const fanA = 'aaaaaaaa-1111-4111-8111-111111111111';
+    const fanB = 'bbbbbbbb-2222-4222-8222-222222222222';
+    let postedBody = '';
+    const multiReview = {
+      conflict_id: pendingId,
+      fan_id_a: fanA,
+      fan_id_b: 'cccccccc-3333-4333-8333-333333333333',
+      status: 'pending',
+      confidence_score: null,
+      signals_matched: { rule: 'd023_multiple_exact_name_dob_conflict', not_scored: true },
+      reviewed_at: null,
+      person_a: person('Jordan Taylor', 'old@example.com'),
+      person_b: { name: ['Jordan Taylor'], email: ['jordan@example.com'], dob: ['1990-05-10'], zip: [], phone: [] },
+      candidates: [
+        {
+          fan_id: fanA,
+          score: null,
+          not_scored: true,
+          signals: [{ signal: 'dob_veto' }],
+          disposition: 'vetoed_dob_conflict',
+          veto_triggered: true,
+          person: { name: ['Jordan Taylor'], email: ['old@example.com'], dob: ['1980-01-01'], zip: [], phone: [] },
+        },
+        {
+          fan_id: fanB,
+          score: 0.9,
+          not_scored: false,
+          signals: [{ signal: 'email_similarity' }, { signal: 'name_plus_dob' }],
+          disposition: 'would_match',
+          veto_triggered: false,
+          person: { name: ['Jordan Taylor'], email: ['jordan@example.com'], dob: ['1990-05-10'], zip: [], phone: [] },
+        },
+      ],
+    };
+
+    vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        postedBody = String(init.body || '');
+        return json(200, { status: 'confirmed', merged_into: fanB });
+      }
+      return json(200, multiReview);
+    }));
+
+    renderReview(pendingId);
+    expect(await screen.findByRole('heading', { name: 'Existing candidates (2)' })).toBeInTheDocument();
+    expect(screen.getByText(/old@example\.com/)).toBeInTheDocument();
+    expect(screen.getAllByText(/jordan@example\.com/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Not scored').length).toBeGreaterThan(0);
+    expect(screen.getByText('0.9')).toBeInTheDocument();
+    expect(screen.getByText('Email, Name and birthday')).toBeInTheDocument();
+    expect(screen.getByText(/Birthday conflict \(held for review\)/)).toBeInTheDocument();
+
+    const radios = screen.getAllByRole('radio');
+    expect(radios).toHaveLength(2);
+    fireEvent.click(radios[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm same person' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    expect((await screen.findAllByText('These records were merged.')).length).toBeGreaterThan(0);
+    expect(JSON.parse(postedBody)).toEqual({ candidate_fan_id: fanB });
+  });
 });

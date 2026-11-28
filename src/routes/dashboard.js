@@ -582,8 +582,23 @@ router.get('/v1/dashboard/reviews/:id', async (req, res) => {
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'review not found' });
     const row = result.rows[0];
-    const people = await peopleFor(req.db, req.context.org_id, [row.fan_id_a, row.fan_id_b]);
-    return res.status(200).json({
+    const storedCandidates = row.signals_matched
+      && typeof row.signals_matched === 'object'
+      && !Array.isArray(row.signals_matched)
+      && Array.isArray(row.signals_matched.candidates)
+      ? row.signals_matched.candidates
+      : null;
+
+    const fanIdsToLoad = storedCandidates
+      ? Array.from(new Set([
+          row.fan_id_a,
+          row.fan_id_b,
+          ...storedCandidates.map((c) => c && c.fan_id).filter(Boolean),
+        ]))
+      : [row.fan_id_a, row.fan_id_b];
+    const people = await peopleFor(req.db, req.context.org_id, fanIdsToLoad);
+
+    const payload = {
       conflict_id: row.id,
       fan_id_a: row.fan_id_a,
       fan_id_b: row.fan_id_b,
@@ -595,7 +610,19 @@ router.get('/v1/dashboard/reviews/:id', async (req, res) => {
       reviewed_by: row.reviewed_by,
       person_a: people[row.fan_id_a] || {},
       person_b: people[row.fan_id_b] || {},
-    });
+    };
+    if (storedCandidates) {
+      payload.candidates = storedCandidates.map((c) => ({
+        fan_id: c.fan_id,
+        score: c.score,
+        not_scored: Boolean(c.not_scored),
+        signals: Array.isArray(c.signals) ? c.signals : [],
+        disposition: c.disposition,
+        veto_triggered: Boolean(c.veto_triggered),
+        person: people[c.fan_id] || {},
+      }));
+    }
+    return res.status(200).json(payload);
   } catch (err) {
     logger.error('dashboard review detail failed', {
       error: err.message,
