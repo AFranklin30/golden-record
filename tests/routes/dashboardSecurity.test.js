@@ -175,4 +175,83 @@ describe('dashboard authentication and authorization', () => {
     const apiExport = await agent.get('/v1/export/fans');
     expect(apiExport.status).toBe(401);
   });
+
+  test('GET /v1/dashboard/summary returns tenant-scoped counts matching the database', async () => {
+    const fanA1 = crypto.randomUUID();
+    const fanA2 = crypto.randomUUID();
+    const fanA3 = crypto.randomUUID();
+    const fanA4 = crypto.randomUUID();
+    const fanADeleted = crypto.randomUUID();
+    const fanB1 = crypto.randomUUID();
+    const fanB2 = crypto.randomUUID();
+
+    await pool.query(
+      `INSERT INTO fan (id, org_id, deleted_at) VALUES
+        ($1, $6, NULL),
+        ($2, $6, NULL),
+        ($3, $6, NULL),
+        ($4, $6, NULL),
+        ($5, $6, NOW()),
+        ($7, $8, NULL),
+        ($9, $8, NULL)`,
+      [fanA1, fanA2, fanA3, fanA4, fanADeleted, orgA.id, fanB1, orgB.id, fanB2]
+    );
+
+    const cPending = crypto.randomUUID();
+    const cPendingHidden = crypto.randomUUID();
+    const cConfirmed = crypto.randomUUID();
+    const cRejected = crypto.randomUUID();
+    const cUnmerged = crypto.randomUUID();
+    const cOtherOrg = crypto.randomUUID();
+
+    await pool.query(
+      `INSERT INTO conflict_queue
+         (id, fan_id_a, fan_id_b, org_id, confidence_score, signals_matched, status)
+       VALUES
+         ($1, $7, $8, $13, 0.700, '[]'::jsonb, 'pending'),
+         ($2, $7, $11, $13, 0.700, '[]'::jsonb, 'pending'),
+         ($3, $7, $9, $13, 0.750, '[]'::jsonb, 'confirmed'),
+         ($4, $8, $9, $13, 0.650, '[]'::jsonb, 'rejected'),
+         ($5, $8, $10, $13, 0.700, '[]'::jsonb, 'unmerged'),
+         ($6, $12, $14, $15, 0.700, '[]'::jsonb, 'pending')`,
+      [
+        cPending, cPendingHidden, cConfirmed, cRejected, cUnmerged, cOtherOrg,
+        fanA1, fanA2, fanA3, fanA4, fanADeleted, fanB1, orgA.id, fanB2, orgB.id,
+      ]
+    );
+
+    const agent = request.agent(app);
+    await agent.post('/v1/dashboard/session').send({ email: emailA, password });
+
+    const res = await agent.get('/v1/dashboard/summary');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      total_records: 4,
+      likely_duplicates: 4,
+      pending_reviews: 1,
+      completed_reviews: 2,
+    });
+  });
+
+  test('an integration API key gets 403 on conflict-review actions and 401 on dashboard routes', async () => {
+    const conflictId = crypto.randomUUID();
+    const headers = { Authorization: `Bearer ${orgA.rawKey}` };
+
+    for (const action of ['confirm', 'reject', 'unmerge']) {
+      const res = await request(app)
+        .post(`/v1/conflicts/${conflictId}/${action}`)
+        .set(headers)
+        .send({});
+      expect(res.status).toBe(403);
+    }
+
+    const dashSummary = await request(app).get('/v1/dashboard/summary').set(headers);
+    expect(dashSummary.status).toBe(401);
+
+    const dashConfirm = await request(app)
+      .post(`/v1/dashboard/conflicts/${conflictId}/confirm`)
+      .set(headers)
+      .send({});
+    expect(dashConfirm.status).toBe(401);
+  });
 });

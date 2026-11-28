@@ -188,4 +188,13 @@ describe('review decision', () => {
     expect(screen.queryByRole('button', { name: 'Undo merge' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Confirm same person' })).not.toBeInTheDocument();
   });
+
+  test('a closed review shows the reviewer email', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, {
+      ...review(confirmedId, 'confirmed', 'Ada Lovelace', 'A Lovelace'),
+      reviewed_by: 'reviewer@example.com',
+    })));
+    renderReview(confirmedId);
+    expect(await screen.findByText(/by reviewer@example\.com/)).toBeInTheDocument();
+  });
 });
