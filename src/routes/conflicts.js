@@ -59,7 +59,7 @@ router.get('/v1/conflicts', async (req, res) => {
               status, created_at, reviewed_at
        FROM conflict_queue
        WHERE org_id = $1 AND status = $2
-       ORDER BY confidence_score DESC
+       ORDER BY confidence_score DESC NULLS LAST, created_at DESC
        LIMIT $3 OFFSET $4`,
       [org_id, status, limit, offset]
     );
