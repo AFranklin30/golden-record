@@ -156,8 +156,12 @@ const EXPECTED_HEADER = [
   'email', 'name', 'dob', 'zip', 'device_id', 'guardian_email',
   'email_last_seen_at', 'name_last_seen_at', 'dob_last_seen_at',
   'zip_last_seen_at', 'device_last_seen_at', 'guardian_email_last_seen_at',
-  'merged_from',
-  'confidence_score', 'signals_matched'
+  'merged_from'
+];
+
+const EXPECTED_DASHBOARD_HEADER = [
+  ...EXPECTED_HEADER,
+  'confidence_score', 'signals_matched', 'matched_with_fan_id', 'review_status'
 ];
 
 describe('GET /v1/export/fans', () => {
@@ -199,8 +203,7 @@ describe('GET /v1/export/fans', () => {
     expect(row.email).toBe('only-email@example.com');
     for (const col of ['name', 'dob', 'zip', 'device_id', 'guardian_email',
                         'name_last_seen_at', 'dob_last_seen_at', 'zip_last_seen_at',
-                        'device_last_seen_at', 'guardian_email_last_seen_at', 'merged_from',
-                        'confidence_score', 'signals_matched']) {
+                        'device_last_seen_at', 'guardian_email_last_seen_at', 'merged_from']) {
       expect(row[col]).toBe('');
       expect(row[col]).not.toMatch(/null|undefined/i);
     }
@@ -449,13 +452,15 @@ describe('GET /v1/export/fans', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────
-  // 14 — confidence_score and plain-text signals_matched from conflict_queue
+  // 14 — dashboard export includes all 4 review columns for a sample pair
   // ───────────────────────────────────────────────────────────────────────
-  test('14 — includes stored confidence_score and plain-text signals_matched for a sample pair', async () => {
+  test('14 — dashboard export includes confidence_score, plain-text signals_matched, matched_with_fan_id, and review_status', async () => {
     const fanA = await insertFan(orgId); fanIds.push(fanA);
     const fanB = await insertFan(orgId); fanIds.push(fanB);
+    const fanSolo = await insertFan(orgId); fanIds.push(fanSolo);
     await insertIdentifier(fanA, orgId, 'email', 'pair-a@example.com');
     await insertIdentifier(fanB, orgId, 'email', 'pair-b@example.com');
+    await insertIdentifier(fanSolo, orgId, 'email', 'pair-solo@example.com');
 
     const conflictId = crypto.randomUUID();
     conflictIds.push(conflictId);
@@ -477,15 +482,46 @@ describe('GET /v1/export/fans', () => {
     const res = await opAgent.get('/v1/dashboard/exports/fans');
     expect(res.status).toBe(200);
 
+    const header = res.text.trim().split('\n')[0].split(',');
+    expect(header).toEqual(EXPECTED_DASHBOARD_HEADER);
+
     const rows = parseCsv(res.text);
     const rowA = rows.find(r => r.fan_id === fanA);
     const rowB = rows.find(r => r.fan_id === fanB);
+    const rowSolo = rows.find(r => r.fan_id === fanSolo);
     expect(rowA).toBeDefined();
     expect(rowB).toBeDefined();
+    expect(rowSolo).toBeDefined();
+
     expect(rowA.confidence_score).toBe('0.825');
     expect(rowA.signals_matched).toBe('email; phone');
+    expect(rowA.matched_with_fan_id).toBe(fanB);
+    expect(rowA.review_status).toBe('pending');
+
     expect(rowB.confidence_score).toBe('0.825');
     expect(rowB.signals_matched).toBe('email; phone');
+    expect(rowB.matched_with_fan_id).toBe(fanA);
+    expect(rowB.review_status).toBe('pending');
+
+    expect(rowSolo.confidence_score).toBe('');
+    expect(rowSolo.signals_matched).toBe('');
+    expect(rowSolo.matched_with_fan_id).toBe('');
+    expect(rowSolo.review_status).toBe('');
+  });
+
+  // ───────────────────────────────────────────────────────────────────────
+  // 15 — integration API export keeps the original 16-column header
+  // ───────────────────────────────────────────────────────────────────────
+  test('15 — /v1/export/fans keeps the original 16-column header without dashboard review columns', async () => {
+    const res = await auth(request(app).get('/v1/export/fans'), rawKey);
+    expect(res.status).toBe(200);
+    const header = res.text.trim().split('\n')[0].split(',');
+    expect(header).toEqual(EXPECTED_HEADER);
+    expect(header).toHaveLength(16);
+    expect(header).not.toContain('confidence_score');
+    expect(header).not.toContain('signals_matched');
+    expect(header).not.toContain('matched_with_fan_id');
+    expect(header).not.toContain('review_status');
   });
 
 });

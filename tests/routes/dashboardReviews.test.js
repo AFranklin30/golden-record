@@ -277,11 +277,15 @@ describe('dashboard review history and unmerge', () => {
     expect(unmergedList.body.reviews.map((row) => row.conflict_id)).toContain(jane.conflict_id);
 
     const separateExport = await agent.get('/v1/dashboard/exports/fans');
-    const separateIds = separateExport.text.split('\n').slice(1).map((line) => line.split(',')[0]);
+    const separateLines = separateExport.text.trim().split('\n');
+    const exportHeader = separateLines[0].split(',');
+    const separateIds = separateLines.slice(1).map((line) => line.split(',')[0]);
     expect(separateIds).toContain(survivorId);
     expect(separateIds).toContain(retired);
-    const survivorLine = separateExport.text.split('\n').find((line) => line.startsWith(survivorId));
-    expect(survivorLine.includes(retired)).toBe(false);
+    const survivorCols = separateLines.find((line) => line.startsWith(survivorId)).split(',');
+    expect(survivorCols[exportHeader.indexOf('merged_from')]).toBe('');
+    expect(survivorCols[exportHeader.indexOf('matched_with_fan_id')]).toBe(retired);
+    expect(survivorCols[exportHeader.indexOf('review_status')]).toBe('unmerged');
 
     const kept = await agent.post(`/v1/dashboard/conflicts/${robert.conflict_id}/reject`).send({});
     expect(kept.status).toBe(200);

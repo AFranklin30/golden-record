@@ -29,8 +29,15 @@ const CSV_HEADER = [
   'email', 'name', 'dob', 'zip', 'device_id', 'guardian_email',
   'email_last_seen_at', 'name_last_seen_at', 'dob_last_seen_at',
   'zip_last_seen_at', 'device_last_seen_at', 'guardian_email_last_seen_at',
-  'merged_from',
-  'confidence_score', 'signals_matched'
+  'merged_from'
+];
+
+const DASHBOARD_CSV_HEADER = [
+  ...CSV_HEADER,
+  'confidence_score',
+  'signals_matched',
+  'matched_with_fan_id',
+  'review_status'
 ];
 
 // Same 6-way LEFT JOIN shape as resolverEngine.js's candidate projection, but:
@@ -100,7 +107,7 @@ const MERGED_FROM_QUERY = `
 `;
 
 const CONFLICT_QUERY = `
-  SELECT fan_id_a, fan_id_b, confidence_score, signals_matched
+  SELECT fan_id_a, fan_id_b, confidence_score, signals_matched, status
   FROM conflict_queue
   WHERE org_id = $1
   ORDER BY created_at DESC, id DESC
@@ -164,9 +171,9 @@ router.get('/v1/export/fans', async (req, res) => {
       [export_run_id, org_id, EXPORT_TYPE, requested_by]
     );
 
-    const fanResult      = await req.db.query(FAN_PROJECTION_QUERY, [org_id]);
-    const mergedResult   = await req.db.query(MERGED_FROM_QUERY, [org_id]);
-    const conflictResult = await req.db.query(CONFLICT_QUERY, [org_id]);
+    const includeReviewColumns = Boolean(req.includeReviewColumns);
+    const fanResult    = await req.db.query(FAN_PROJECTION_QUERY, [org_id]);
+    const mergedResult = await req.db.query(MERGED_FROM_QUERY, [org_id]);
 
     const mergedFromByFanId = new Map();
     for (const row of mergedResult.rows) {
@@ -174,22 +181,31 @@ router.get('/v1/export/fans', async (req, res) => {
     }
 
     const conflictByFanId = new Map();
-    for (const row of conflictResult.rows) {
-      const entry = {
-        confidence_score: row.confidence_score,
-        signals_matched: formatSignals(row.signals_matched),
-      };
-      if (row.fan_id_a && !conflictByFanId.has(row.fan_id_a)) {
-        conflictByFanId.set(row.fan_id_a, entry);
-      }
-      if (row.fan_id_b && !conflictByFanId.has(row.fan_id_b)) {
-        conflictByFanId.set(row.fan_id_b, entry);
+    if (includeReviewColumns) {
+      const conflictResult = await req.db.query(CONFLICT_QUERY, [org_id]);
+      for (const row of conflictResult.rows) {
+        const signals = formatSignals(row.signals_matched);
+        if (row.fan_id_a && !conflictByFanId.has(row.fan_id_a)) {
+          conflictByFanId.set(row.fan_id_a, {
+            confidence_score: row.confidence_score,
+            signals_matched: signals,
+            matched_with_fan_id: row.fan_id_b,
+            review_status: row.status,
+          });
+        }
+        if (row.fan_id_b && !conflictByFanId.has(row.fan_id_b)) {
+          conflictByFanId.set(row.fan_id_b, {
+            confidence_score: row.confidence_score,
+            signals_matched: signals,
+            matched_with_fan_id: row.fan_id_a,
+            review_status: row.status,
+          });
+        }
       }
     }
 
     const dataRows = fanResult.rows.map(row => {
-      const conflict = conflictByFanId.get(row.id);
-      return [
+      const base = [
         toCsvValue(row.id),
         toCsvValue(row.created_at),
         toCsvValue(row.updated_at),
@@ -205,13 +221,21 @@ router.get('/v1/export/fans', async (req, res) => {
         toCsvValue(row.zip_last_seen_at),
         toCsvValue(row.device_last_seen_at),
         toCsvValue(row.guardian_email_last_seen_at),
-        toCsvValue(mergedFromByFanId.get(row.id)),
+        toCsvValue(mergedFromByFanId.get(row.id))
+      ];
+      if (!includeReviewColumns) return base;
+      const conflict = conflictByFanId.get(row.id);
+      return [
+        ...base,
         toCsvValue(conflict && conflict.confidence_score),
-        toCsvValue(conflict && conflict.signals_matched)
+        toCsvValue(conflict && conflict.signals_matched),
+        toCsvValue(conflict && conflict.matched_with_fan_id),
+        toCsvValue(conflict && conflict.review_status)
       ];
     });
 
-    const csv = stringify([CSV_HEADER, ...dataRows]);
+    const header = includeReviewColumns ? DASHBOARD_CSV_HEADER : CSV_HEADER;
+    const csv = stringify([header, ...dataRows]);
 
     await req.db.query(
       `UPDATE export_run SET status = 'success', row_count = $1, completed_at = NOW()
