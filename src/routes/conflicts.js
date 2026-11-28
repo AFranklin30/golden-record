@@ -118,11 +118,17 @@ router.post('/v1/conflicts/:id/confirm', async (req, res) => {
     return res.status(400).json({ error: 'conflict_id must be a valid UUID' });
   }
 
+  const rawCandidateId = req.body && req.body.candidate_fan_id;
+  const hasCandidateId = rawCandidateId !== undefined && rawCandidateId !== null && rawCandidateId !== '';
+  if (hasCandidateId && (typeof rawCandidateId !== 'string' || !UUID_RE.test(rawCandidateId))) {
+    return res.status(400).json({ error: 'candidate_fan_id must be a valid UUID' });
+  }
+
   // EXECUTE
   try {
     // READ — verify conflict exists, belongs to org, is pending
     const conflictResult = await req.db.query(
-      `SELECT id, fan_id_a, fan_id_b, org_id, status
+      `SELECT id, fan_id_a, fan_id_b, org_id, status, signals_matched
        FROM conflict_queue
        WHERE id = $1 AND org_id = $2`,
       [conflict_id, org_id]
@@ -138,9 +144,26 @@ router.post('/v1/conflicts/:id/confirm', async (req, res) => {
       return res.status(409).json({ error: 'conflict already resolved' });
     }
 
+    let target_fan_id = conflict.fan_id_a;
+    if (hasCandidateId) {
+      const storedCandidates = conflict.signals_matched
+        && typeof conflict.signals_matched === 'object'
+        && !Array.isArray(conflict.signals_matched)
+        && Array.isArray(conflict.signals_matched.candidates)
+        ? conflict.signals_matched.candidates
+        : [];
+      const inList = storedCandidates.some((c) => c && c.fan_id === rawCandidateId);
+      if (!inList) {
+        return res.status(400).json({
+          error: 'candidate_fan_id is not in this review candidate list'
+        });
+      }
+      target_fan_id = rawCandidateId;
+    }
+
     const fanAResult = await req.db.query(
       'SELECT deleted_at FROM fan WHERE id = $1 AND org_id = $2',
-      [conflict.fan_id_a, org_id]
+      [target_fan_id, org_id]
     );
     if (fanAResult.rows.length === 0) {
       return res.status(404).json({ error: 'target fan record not found' });
@@ -166,7 +189,7 @@ router.post('/v1/conflicts/:id/confirm', async (req, res) => {
          AND org_id = $2
          AND status = 'active'
        LIMIT 1`,
-      [conflict.fan_id_a, org_id]
+      [target_fan_id, org_id]
     );
     if (priorMergeResult.rows.length > 0) {
       return res.status(409).json({
@@ -177,12 +200,12 @@ router.post('/v1/conflicts/:id/confirm', async (req, res) => {
 
     await req.db.query('BEGIN');
 
-    // STEP 1 — move fan_id_b identifiers to fan_id_a AND track provenance for unmerge
+    // STEP 1 — move fan_id_b identifiers to target_fan_id AND track provenance for unmerge
     await req.db.query(
       `UPDATE identifier_link
        SET fan_id = $1, merged_from_fan_id = $2
        WHERE fan_id = $2 AND org_id = $3`,
-      [conflict.fan_id_a, conflict.fan_id_b, org_id]
+      [target_fan_id, conflict.fan_id_b, org_id]
     );
 
     // STEP 2 — soft delete fan_id_b — merged, no longer active
@@ -193,20 +216,31 @@ router.post('/v1/conflicts/:id/confirm', async (req, res) => {
       [conflict.fan_id_b, org_id]
     );
 
-    // STEP 3 — close conflict as confirmed
-    await req.db.query(
-      `UPDATE conflict_queue
-       SET status = 'confirmed', reviewed_at = NOW(), reviewed_by = $2
-       WHERE id = $1`,
-      [conflict_id, actor_email]
-    );
+    // STEP 3 — close conflict as confirmed (swap fan_id_a atomically with
+    // status = 'confirmed' so the partial unique index WHERE status = 'pending'
+    // on (fan_id_a, fan_id_b, org_id) cannot collide).
+    if (target_fan_id !== conflict.fan_id_a) {
+      await req.db.query(
+        `UPDATE conflict_queue
+         SET fan_id_a = $3, status = 'confirmed', reviewed_at = NOW(), reviewed_by = $2
+         WHERE id = $1`,
+        [conflict_id, actor_email, target_fan_id]
+      );
+    } else {
+      await req.db.query(
+        `UPDATE conflict_queue
+         SET status = 'confirmed', reviewed_at = NOW(), reviewed_by = $2
+         WHERE id = $1`,
+        [conflict_id, actor_email]
+      );
+    }
 
     // STEP 3B — write merge_history record for unmerge audit trail
     await req.db.query(
       `INSERT INTO merge_history
          (id, fan_id_source, fan_id_target, org_id, conflict_id, merged_by, status, merged_at)
        VALUES ($1, $2, $3, $4, $5, $6, 'active', NOW())`,
-      [crypto.randomUUID(), conflict.fan_id_b, conflict.fan_id_a, org_id, conflict_id, actor_email]
+      [crypto.randomUUID(), conflict.fan_id_b, target_fan_id, org_id, conflict_id, actor_email]
     );
 
     // STEP 4 — audit event — always last write in transaction
@@ -214,7 +248,7 @@ router.post('/v1/conflicts/:id/confirm', async (req, res) => {
       `INSERT INTO audit_log
          (id, fan_id, org_id, event_type, status, actor_type, operator_id, actor_email, created_at)
        VALUES ($1, $2, $3, 'conflict_confirmed', 'success', 'operator', $4, $5, NOW())`,
-      [crypto.randomUUID(), conflict.fan_id_a, org_id, actor_id, actor_email]
+      [crypto.randomUUID(), target_fan_id, org_id, actor_id, actor_email]
     );
 
     await req.db.query('COMMIT');
@@ -223,7 +257,7 @@ router.post('/v1/conflicts/:id/confirm', async (req, res) => {
     return res.status(200).json({
       conflict_id: conflict_id,
       status:      'confirmed',
-      merged_into: conflict.fan_id_a,
+      merged_into: target_fan_id,
       resolved_at: new Date().toISOString()
     });
 

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api';
 import { Badge, Banner, Button, PageHeader } from '../../components/ui';
-import { personLabel, reviewMatches, type Person } from './reviewFields';
+import { formatScore, personLabel, reviewMatches, type Person } from './reviewFields';
 
 const REVIEW_VIEWS = [
   { id: 'pending', label: 'Pending', empty: 'No reviews are waiting.' },
@@ -17,7 +17,7 @@ type ReviewStatus = (typeof REVIEW_VIEWS)[number]['id'];
 type Review = {
   conflict_id: string;
   status: ReviewStatus;
-  confidence_score: string | number;
+  confidence_score: string | number | null;
   created_at?: string;
   reviewed_at?: string | null;
   person_a: Person;
@@ -93,7 +93,7 @@ export function ReviewList() {
                     <div className="person-meta">{review.person_b.email?.[0] || 'No email'}</div>
                   </td>
                   <td><Badge kind={STATUS_BADGE[review.status]}>{REVIEW_VIEWS.find((item) => item.id === review.status)?.label || review.status}</Badge></td>
-                  <td>{review.confidence_score}</td>
+                  <td>{formatScore(review.confidence_score)}</td>
                   <td>{review.created_at ? new Date(review.created_at).toLocaleString() : ''}</td>
                   <td><Link to={`/reviews/${review.conflict_id}`}>Open</Link></td>
                 </tr>

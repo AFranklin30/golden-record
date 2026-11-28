@@ -270,6 +270,14 @@ describe('D-023 multiple exact-name candidates with DOB conflict (D-026 Option A
     expect(dashDetail.body.confidence_score).toBeNull();
     expect(dashDetail.body.signals_matched.rule).toBe('d023_multiple_exact_name_dob_conflict');
     expect(dashDetail.body.signals_matched.candidates).toHaveLength(2);
+    expect(dashDetail.body.candidates).toHaveLength(2);
+    expect(dashDetail.body.candidates.find((c) => c.fan_id === fan1).person.dob).toEqual(['1980-01-01']);
+    expect(dashDetail.body.candidates.find((c) => c.fan_id === fan2).person.email).toEqual(['alex.m@example.com']);
+
+    // Plain 2-record review detail does NOT include a candidates array
+    const plainDetail = await agent.get(`/v1/dashboard/reviews/${scoredConflictId}`);
+    expect(plainDetail.status).toBe(200);
+    expect(plainDetail.body.candidates).toBeUndefined();
 
     // 3. Dashboard export formats NULL score as '' and D-023 signals as plain text
     const dashExport = await agent.get('/v1/dashboard/exports/fans');
@@ -280,5 +288,86 @@ describe('D-023 multiple exact-name candidates with DOB conflict (D-026 Option A
     expect(fan1Row.confidence_score).toBe('');
     expect(fan1Row.signals_matched).toContain('d023_multiple_exact_name_dob_conflict');
     expect(fan1Row.signals_matched).not.toContain('{');
+  });
+
+  test('S2-06b confirm: valid candidate_fan_id swaps and merges in one transaction; invalid returns 400; omitted works unchanged', async () => {
+    const org = await seedOrg('d023-s206b-confirm');
+    const email = `op-${org.id.slice(0, 8)}@example.com`;
+    const password = 'confirm-candidate-password';
+    await createOperator(pool, { orgId: org.id, email, password });
+
+    const fanA = await seedFan(org.id, { name: 'morgan ellis', dob: '1980-01-01' }, -3000);
+    const fanB = await seedFan(org.id, { name: 'morgan ellis', dob: '1992-08-15', email: 'morgan.e@example.com' }, -2000);
+    const plainA = await seedFan(org.id, { name: 'taylor kim', dob: '1990-01-01' }, -1000);
+    const plainB = await seedFan(org.id, { name: 'taylor kim', dob: '1990-01-01', zip: '73101' }, -500);
+
+    const client = await pool.connect();
+    let d023ConflictId;
+    let provisionalFanId;
+    try {
+      await client.query(`SELECT set_config('app.current_org_id', $1, false)`, [org.id]);
+      const res = await resolverEngine({
+        identifier_type: 'email',
+        identifier_value: 'morgan.e@example.com',
+        identifiers: { name: 'morgan ellis', dob: '1992-08-15' },
+        org_id: org.id,
+        schema_version: 'v1',
+        source_system: 'test',
+        idempotency_key: crypto.randomUUID(),
+      }, client);
+      d023ConflictId = res.conflict_id;
+      provisionalFanId = res.fan_id;
+    } finally {
+      client.release();
+    }
+
+    const plainConflictId = crypto.randomUUID();
+    await pool.query(
+      `INSERT INTO conflict_queue
+         (id, fan_id_a, fan_id_b, org_id, confidence_score, signals_matched, status, created_at)
+       VALUES ($1, $2, $3, $4, 0.700, $5::jsonb, 'pending', NOW())`,
+      [plainConflictId, plainA, plainB, org.id, JSON.stringify([{ signal: 'name_plus_dob' }])]
+    );
+
+    const agent = request.agent(app);
+    await agent.post('/v1/dashboard/session').send({ email, password });
+
+    // Invalid candidate_fan_id (not in candidate list) -> 400
+    const badCandidate = await agent
+      .post(`/v1/dashboard/conflicts/${d023ConflictId}/confirm`)
+      .send({ candidate_fan_id: plainA });
+    expect(badCandidate.status).toBe(400);
+    expect(badCandidate.body.error).toMatch(/candidate_fan_id/i);
+
+    // Malformed candidate_fan_id -> 400
+    const badUuid = await agent
+      .post(`/v1/dashboard/conflicts/${d023ConflictId}/confirm`)
+      .send({ candidate_fan_id: 'not-a-uuid' });
+    expect(badUuid.status).toBe(400);
+
+    // Valid candidate_fan_id (fanB, differing from fan_id_a = fanA) -> 200, swaps fan_id_a & merges into fanB
+    const confirmed = await agent
+      .post(`/v1/dashboard/conflicts/${d023ConflictId}/confirm`)
+      .send({ candidate_fan_id: fanB });
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.body.status).toBe('confirmed');
+    expect(confirmed.body.merged_into).toBe(fanB);
+
+    const cqAfter = await pool.query(
+      `SELECT fan_id_a, status FROM conflict_queue WHERE id = $1`,
+      [d023ConflictId]
+    );
+    expect(cqAfter.rows[0].fan_id_a).toBe(fanB);
+    expect(cqAfter.rows[0].status).toBe('confirmed');
+
+    const provAfter = await pool.query(`SELECT deleted_at FROM fan WHERE id = $1`, [provisionalFanId]);
+    expect(provAfter.rows[0].deleted_at).not.toBeNull();
+
+    // Confirm with no candidate_fan_id on a plain 2-record review -> unchanged
+    const plainConfirm = await agent
+      .post(`/v1/dashboard/conflicts/${plainConflictId}/confirm`)
+      .send({});
+    expect(plainConfirm.status).toBe(200);
+    expect(plainConfirm.body.merged_into).toBe(plainA);
   });
 });
