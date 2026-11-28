@@ -59,6 +59,57 @@ router.get('/v1/dashboard/session', (req, res) => {
   });
 });
 
+router.get('/v1/dashboard/summary', async (req, res) => {
+  try {
+    const fans = await req.db.query(
+      `SELECT COUNT(*)::int AS total_records
+         FROM fan
+        WHERE org_id = $1
+          AND deleted_at IS NULL`,
+      [req.context.org_id]
+    );
+    const conflicts = await req.db.query(
+      `SELECT
+         COUNT(*) FILTER (
+           WHERE status <> 'pending'
+              OR NOT EXISTS (
+                SELECT 1 FROM fan f
+                 WHERE f.org_id = conflict_queue.org_id
+                   AND f.id IN (conflict_queue.fan_id_a, conflict_queue.fan_id_b)
+                   AND f.deleted_at IS NOT NULL
+              )
+         )::int AS likely_duplicates,
+         COUNT(*) FILTER (
+           WHERE status = 'pending'
+             AND NOT EXISTS (
+               SELECT 1 FROM fan f
+                WHERE f.org_id = conflict_queue.org_id
+                  AND f.id IN (conflict_queue.fan_id_a, conflict_queue.fan_id_b)
+                  AND f.deleted_at IS NOT NULL
+             )
+         )::int AS pending_reviews,
+         COUNT(*) FILTER (
+           WHERE status IN ('confirmed', 'rejected')
+         )::int AS completed_reviews
+         FROM conflict_queue
+        WHERE org_id = $1`,
+      [req.context.org_id]
+    );
+    return res.status(200).json({
+      total_records: fans.rows[0].total_records,
+      likely_duplicates: conflicts.rows[0].likely_duplicates,
+      pending_reviews: conflicts.rows[0].pending_reviews,
+      completed_reviews: conflicts.rows[0].completed_reviews,
+    });
+  } catch (err) {
+    logger.error('dashboard summary failed', {
+      error: err.message,
+      org_id: req.context.org_id,
+    });
+    return res.status(500).json({ error: 'internal error' });
+  }
+});
+
 router.get('/v1/dashboard/operators', requireOperator('admin'), async (req, res) => {
   try {
     const result = await req.db.query(

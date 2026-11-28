@@ -52,6 +52,7 @@ export function ReviewDetail() {
       setDialog(null);
       await queryClient.invalidateQueries({ queryKey: ['review', id] });
       await queryClient.invalidateQueries({ queryKey: ['reviews'] });
+      await queryClient.invalidateQueries({ queryKey: ['summary'] });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'That action could not be completed.');
     } finally {

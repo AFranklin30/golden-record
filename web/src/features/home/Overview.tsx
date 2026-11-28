@@ -3,13 +3,25 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api';
 import { Banner, PageHeader } from '../../components/ui';
 
-type Review = { conflict_id: string };
-type ImportSummary = { id: string; filename: string | null; created_at: string; row_count: number; error_count: number };
+type Summary = {
+  total_records: number;
+  likely_duplicates: number;
+  pending_reviews: number;
+  completed_reviews: number;
+};
+
+type ImportSummary = {
+  id: string;
+  filename: string | null;
+  created_at: string;
+  row_count: number;
+  error_count: number;
+};
 
 export function Overview() {
-  const reviews = useQuery({
-    queryKey: ['reviews'],
-    queryFn: () => api<{ reviews: Review[] }>('/v1/dashboard/reviews'),
+  const summary = useQuery({
+    queryKey: ['summary'],
+    queryFn: () => api<Summary>('/v1/dashboard/summary'),
   });
   const imports = useQuery({
     queryKey: ['imports'],
@@ -23,21 +35,46 @@ export function Overview() {
         title="Overview"
         lede="What is waiting in this organization, and the latest files that were imported."
       />
+      {summary.isError ? (
+        <Banner kind="error">
+          Summary counts could not be loaded.{' '}
+          <button type="button" onClick={() => summary.refetch()}>Try again</button>
+        </Banner>
+      ) : null}
       <div className="stat-row">
         <section className="panel stack">
-          <h2>Pending reviews</h2>
-          {reviews.isLoading ? <p>Loading reviews.</p> : null}
-          {reviews.isError ? <Banner kind="error">Reviews could not be loaded. <button type="button" onClick={() => reviews.refetch()}>Try again</button></Banner> : null}
-          {reviews.data ? <p className="stat">{reviews.data.reviews.length}</p> : null}
-          {reviews.data && reviews.data.reviews.length === 100 ? <p className="lede">The queue returns the latest 100.</p> : null}
+          <h2>Total records</h2>
+          {summary.isLoading ? <p>Loading summary.</p> : null}
+          {summary.data ? <p className="stat">{summary.data.total_records}</p> : null}
+          <Link to="/records">View records</Link>
+        </section>
+        <section className="panel stack">
+          <h2>Likely duplicates found</h2>
+          {summary.isLoading ? <p>Loading summary.</p> : null}
+          {summary.data ? <p className="stat">{summary.data.likely_duplicates}</p> : null}
+          <Link to="/reviews">View duplicates</Link>
+        </section>
+        <section className="panel stack">
+          <h2>Reviews still waiting</h2>
+          {summary.isLoading ? <p>Loading summary.</p> : null}
+          {summary.data ? <p className="stat">{summary.data.pending_reviews}</p> : null}
           <Link to="/reviews">Open the review queue</Link>
         </section>
         <section className="panel stack">
-          <h2>Next import</h2>
-          <p>Upload a customer file, check the rows, then import. Nothing merges on its own.</p>
-          <Link className="button" to="/imports/new">New import</Link>
+          <h2>Reviews completed</h2>
+          {summary.isLoading ? <p>Loading summary.</p> : null}
+          {summary.data ? <p className="stat">{summary.data.completed_reviews}</p> : null}
+          <p className="person-meta">Confirmed or kept separate</p>
+          <Link to="/reviews">View completed</Link>
         </section>
       </div>
+      <section className="panel stack">
+        <h2>Next import</h2>
+        <p>Upload a customer file, check the rows, then import. Nothing merges on its own.</p>
+        <div>
+          <Link className="button" to="/imports/new">New import</Link>
+        </div>
+      </section>
       <section className="stack">
         <h2>Recent imports</h2>
         {imports.isLoading ? <p>Loading imports.</p> : null}
