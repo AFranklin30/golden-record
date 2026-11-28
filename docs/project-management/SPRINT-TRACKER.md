@@ -10,9 +10,9 @@ Sprint 1 is COMPLETED as of Nov 18, 2026. It started Nov 16, 2026. S1-01 through
 
 Sprint 1.5 is COMPLETED as of Nov 27, 2026. Aaron closed it at 11:29 PM CT (D-030). 7 of 9 tasks are COMPLETED. S1.5-07 (D-023 docs and pending fixtures) and S1.5-09 (stable lookup order) are CARRIED TO SPRINT 2, not completed.
 
-Sprint 2 is IN PROGRESS, started Nov 27, 2026. S2-00 (baseline on current `main`) is COMPLETED. All entry gates are met.
+Sprint 2 is COMPLETED as of Nov 28, 2026 (started Nov 27, 2026). S2-00 through S2-06b are all COMPLETED on `main` at `84e5e7c` (PR #20–#25). Recommend proceed to Sprint 3: pending Aaron's approval.
 
-Source of truth is `main` at `15c52f9565c5f6771032686191d99c8614bd2b98` (pull request #19 merge, Nov 27, 2026, 11:20 PM CT). `render.yaml` sets `branch: main` (D-020). The Sprint 0 and Sprint 1 records below were written against earlier commits and are unchanged.
+Source of truth is `main` at `84e5e7c` (PR #25 merge, Nov 28, 2026). `render.yaml` sets `branch: main` (D-020). The Sprint 0 and Sprint 1 records below were written against earlier commits and are unchanged.
 
 ## What changed in the correction
 
@@ -347,3 +347,41 @@ The 360-row identity results did not move after PR #15, so PR #16, #17, #18 and 
 `eval/syntheticMetrics.js` pins `EXPECTED.import_results_sha256` to the S1-04 file (`33afd385...`). The fresh import hashed `865f6d1e...`. The script's own run therefore does not pass its check. The metrics were computed through the exported `joinRows` and `evaluate`, with no file edits. A small P2 backlog item (BL-01 on `TASK-BOARD.md`) covers making the pin optional or updatable. No change was made now.
 
 This is the baseline that S2-06a compares against: 0 false merges, 0 missed matches, 117 reviews of 185, 90 of 99 found, 8 automatic decisions, benchmark 0 mismatches and 32 reviews.
+
+## Sprint 2 review (Nov 28, 2026)
+
+**Objective:** Show the decisions on the existing dashboard, verify end-to-end review actions, add summary counts and approved export columns, and implement D-023 multi-candidate handling in both the engine (S2-06a) and review screen (S2-06b).
+
+**Objective met:** **Yes.** All 8 Sprint 2 tasks (S2-00 through S2-06b) and both carried-in Sprint 1.5 items (S1.5-07, S1.5-09) are COMPLETED on `main` at `84e5e7c`:
+
+| ID | Description | Status | PR / Verification |
+|---|---|---|---|
+| S2-00 | Baseline on `main` | COMPLETED (Nov 27, 2026) | PR #20 (`091850f`) |
+| S2-01 | Browser-check dashboard on hosted site | COMPLETED (Nov 28, 2026) | Confirmed by Aaron on `golden-record.onrender.com` |
+| S2-02 | Verify confirm, reject, unmerge end to end | COMPLETED (Nov 28, 2026) | Confirmed by Aaron on hosted site; follow-up tests in PR #21 |
+| S2-03 | Overview summary counts | COMPLETED (Nov 28, 2026) | PR #21 (`848c3bb`) |
+| S2-04 | Dashboard export score, signals, partner, status | COMPLETED (Nov 28, 2026) | PR #22 (`80f33cd`); D-031 (API export stays 16 cols) |
+| S2-05 | Web tests (Vitest) | COMPLETED (Nov 28, 2026) | 11 files, 39 of 39 passed |
+| S2-06a | Engine multi-candidate (D-023, D-026 Option A, D-027, `migration_023`) | COMPLETED (Nov 28, 2026) | PR #23 (`349b525`) |
+| S2-06b | Review screen multi-candidate + `"Not scored"` + `candidate_fan_id` confirm | COMPLETED (Nov 28, 2026) | PR #24 (`0f16a29`) + PR #25 (`84e5e7c`) |
+
+### Benchmark note
+
+- **Current 60-scenario benchmark (`84e5e7c`):** 60 scenarios, **0 policy mismatches**, precision **0.875**, recall **0.7368**, F1 0.8, 32 reviews.
+- **Older reported Sprint 1 numbers:** precision **90.5%** (`0.9048`), recall **79.2%** (`0.7917`), 0 policy mismatches, 27 reviews. The older numbers do not match the current benchmark after Sprint 1.5's false-merge holds; both are recorded here and neither is changed.
+
+### Hosted database record
+
+- `import_batch.data_removed_at` added by hand on hosted Neon (`migration_020.sql` was **not** run because it would drop newer audit event types from `021`/`022`).
+- `conflict_queue.confidence_score` made nullable by hand on hosted Neon (matches `migration_023.sql`; confirmed `is_nullable = YES`).
+
+### Unfinished / still-open items
+
+- Reviewer email on a closed review and integration API key check (now covered by automated tests in PR #21; live hosted spot-check optional).
+- Advisory-lock call sites check (confirm all three call sites use the same key).
+- D-025 confirmation from Aaron (operator authorization pull-forward).
+- Repository visibility (`AFranklin30/golden-record` is currently public).
+- Held-review Decision 3 status.
+- P3 backlog items added: hide deactivated operators (BL-02); flaky Jest parallel-worker session failures seen once (BL-03); `"Likely duplicates found"` label counts every flagged pair including kept-separate ones (BL-04).
+
+**Recommend proceed to Sprint 3: pending Aaron's approval.**

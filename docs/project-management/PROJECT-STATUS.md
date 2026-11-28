@@ -1,8 +1,8 @@
 # Golden Record — Project Status
 
-Snapshot dated Nov 27, 2026 (CT), about 11:45 PM CT, after Aaron closed Sprint 1.5 at 11:29 PM CT. Draft. Not committed.
+Snapshot dated Nov 28, 2026 (CT), Sprint 2 closeout.
 
-`main` is the source of truth at `15c52f9565c5f6771032686191d99c8614bd2b98`. That is the merge of pull request #19 (the Sprint 1.5 closeout docs), Nov 27, 2026, 11:20 PM CT. Before it: `7737475` (pull request #18, admin safety fixes and `migration_022`, 9:50 PM CT), `855997e` (pull request #17, operator authorization, 9:31 PM CT) and `04eb817` (pull request #16, fixtures only, 9:23 PM CT). `render.yaml` sets `branch: main` (D-020).
+`main` is the source of truth at `84e5e7c` (PR #25 merge, Nov 28, 2026, bringing PR #24 / S2-06b to `main`). Sprint 2 merges on `main` (Nov 28, 2026): PR #20 (`091850f`), PR #21 (`848c3bb`, S2-03), PR #22 (`80f33cd`, S2-04), PR #23 (`349b525`, S2-06a), PR #24 (`0f16a29`, S2-06b into S2-06a), PR #25 (`84e5e7c`, S2-06b into `main`). `render.yaml` sets `branch: main` (D-020).
 
 Numbers marked "reported" were not run by PM. They are labeled UNVERIFIED. Nothing here is a new PM measurement. The S2-00 numbers were run by Antigravity in Aaron's terminal and reported to PM.
 
@@ -10,17 +10,17 @@ Numbers marked "reported" were not run by PM. They are labeled UNVERIFIED. Nothi
 
 | | |
 |---|---|
-| Health | Green on the reported numbers, with two open checks. S2-00 reports a full green run on `15c52f9` (Jest, Vitest, web build, benchmark, 360-row set). PM did not re-run it. Open: dashboard sign-in on Render, and the three advisory-lock call sites. |
+| Health | Green on `main` (`84e5e7c`): Jest 46 suites (748 passed, 0 failed, 1 skipped), Vitest 11 files (39 of 39), web build ok. Hosted Neon schema updated by hand for `import_batch.data_removed_at` and nullable `conflict_queue.confidence_score`. |
 | Current milestone | Commercial demo on the existing engine. |
-| Current sprint | Sprint 2, show the decisions. IN PROGRESS, started Nov 27, 2026. |
-| `main` | `15c52f9565c5f6771032686191d99c8614bd2b98`. Render deploys this branch. |
+| Current sprint | Sprint 2, show the decisions — COMPLETED Nov 28, 2026. Recommend proceed to Sprint 3: pending Aaron's approval. |
+| `main` | `84e5e7c`. Render deploys this branch. |
 | Sprint 0 tasks | 7 of 7 COMPLETED. |
 | Sprint 1 tasks | 7 of 7 COMPLETED (Nov 18, 2026). |
-| Sprint 1.5 | COMPLETED Nov 27, 2026, closed by Aaron at 11:29 PM CT (D-030). 7 of 9 tasks COMPLETED. S1.5-07 (D-023 docs and pending fixtures) and S1.5-09 (stable lookup order) are CARRIED TO SPRINT 2, not completed. |
-| Pulled forward | Operator authorization (D-024): built and merged (PR #17, PR #18). Aaron's confirmation of the move is not recorded (D-025). Hosted `migration_021` and `migration_022`: reported done (D-029). |
-| Sprint 2 | 8 tasks. S2-00 COMPLETED. 7 NOT STARTED. All entry gates MET. Two carried-in tasks and one backlog item (BL-01) are on the board. |
-| Blockers | None. Two checks are open: sign in to the dashboard on Render, and check that all three advisory-lock call sites use the same key (D-029). |
-| Next action | Start S2-06a. First step: S1.5-07, the D-023 docs and pending fixtures. The S2-00 baseline is already recorded. |
+| Sprint 1.5 | COMPLETED Nov 27, 2026, closed by Aaron at 11:29 PM CT (D-030). Carried-in S1.5-07 and S1.5-09 completed in Sprint 2 via PR #23. |
+| Pulled forward | Operator authorization (D-024): built and merged (PR #17, PR #18). Aaron's confirmation of the move is not recorded (D-025). Hosted `migration_021` and `migration_022` done; `import_batch.data_removed_at` and nullable `conflict_queue.confidence_score` applied by hand (D-032). |
+| Sprint 2 | 8 of 8 tasks COMPLETED (S2-00 through S2-06b, PR #21–#25). |
+| Blockers | None. Open checks remain (see Open below). |
+| Next action | Aaron's approval to proceed to Sprint 3. |
 
 ## What is done
 
@@ -36,17 +36,24 @@ Numbers marked "reported" were not run by PM. They are labeled UNVERIFIED. Nothi
 | S2-00 (baseline on `15c52f9`) | COMPLETED Nov 27, 2026. Run by Antigravity in Aaron's terminal. Reported, not re-run by PM. Numbers below. Commands are in `SPRINT-TRACKER.md`. |
 | Hosted `migration_021` and `migration_022` | Reported run with zero errors. The only org's only operator (Aaron's account) was promoted to admin: 1 active operator, 1 active admin. `/health` 200. Aaron relayed Antigravity's report. Not verified by PM. |
 | PR #14 (older copy of the failure analysis) | Still open. Not merged. The file on `main` is newer. Aaron decides whether to close it. Open PRs: #14 and #6. |
-| Dashboard | `web/` is on `main` with these screens: Overview, Imports, Records, Reviews, Exports, Account. Confirm, reject, and unmerge are in the review detail. |
+| PR #20 (Sprint 1.5 closeout & S2-00 baseline docs) | Merged Nov 28, 2026 (`091850f`). |
+| PR #21 (S2-03 Overview summary counts + S2-02 tests) | Merged Nov 28, 2026 (`848c3bb`). Adds `GET /v1/dashboard/summary`, four summary boxes on Overview, and automated tests for closed-review reviewer email and integration API key enforcement. |
+| PR #22 (S2-04 Dashboard export score & signals) | Merged Nov 28, 2026 (`80f33cd`). Dashboard export `/v1/dashboard/exports/fans` adds `confidence_score`, plain-text `signals_matched`, `matched_with_fan_id`, and `review_status` (20 columns); integration API `/v1/export/fans` stays at 16 columns (D-031). |
+| PR #23 (S2-06a D-023 multi-candidate engine + `migration_023`) | Merged Nov 28, 2026 (`349b525`). Adds `migrations/migration_023.sql` (`conflict_queue.confidence_score` nullable), stable lookup `ORDER BY` (S1.5-09), D-023 escalation before Path A including exact email, D-026 Option A candidate storage, D-027 `NULL` + `not_scored: true`, and null-safe readers. |
+| PR #24 + PR #25 (S2-06b multi-candidate review screen) | PR #24 (`0f16a29`, into S2-06a branch) and follow-up PR #25 (`84e5e7c`, into `main`), merged Nov 28, 2026. Shows all candidates with score / `"Not scored"`, plain-word signals, hold reason, and `candidate_fan_id` confirm swap. |
+| Hosted database manual updates (Nov 28, 2026) | `import_batch.data_removed_at` added by hand (`migration_020.sql` was NOT run because it would drop newer audit event types from `021`/`022`). `conflict_queue.confidence_score` made nullable by hand (matches `migration_023.sql`). Verified `is_nullable = YES` on Neon. |
+| Dashboard | `web/` is on `main` with Overview (including 4 summary boxes), Imports, Records, Reviews (including multi-candidate D-023 view and `"Not scored"`), Exports (20-column dashboard CSV), and Account. |
 
 ## Numbers
 
-S2-00 on `main` `15c52f9`, Nov 27, 2026. Run by Antigravity in Aaron's terminal. Reported, not independently re-run by PM.
+Sprint 2 closeout on `main` `84e5e7c` (Nov 28, 2026):
 
-| | Value | Label |
+| | Value | Notes |
 |---|---|---|
-| Jest | 45 of 45 suites. 739 passed, 0 failed, 1 skipped (740). | Reported by Antigravity. Not independently verified. |
-| Vitest | 10 files, 34 of 34. Web build ok. | Reported by Antigravity. Not independently verified. |
-| 60-scenario benchmark | 60 scenarios. 0 policy mismatches. Precision 0.875 (14 true positives, 2 false positives). Recall 0.7368 (14 true positives, 5 false negatives). 32 reviews. | Reported by Antigravity. Not independently verified. Precision and recall equal the after-PR #15 values. The 5 mismatches from then are gone (PR #16 fixtures). |
+| Jest | 46 of 46 suites. 748 passed, 0 failed, 1 skipped (749). | Full local run on `84e5e7c`. |
+| Vitest | 11 files, 39 of 39 passed. Web build ok. | Full local run on `84e5e7c`. |
+| 60-scenario benchmark (current) | 60 scenarios. 0 policy mismatches. Precision **0.875** (14 TP, 2 FP). Recall **0.7368** (14 TP, 5 FN). F1 0.8. 32 reviews. | Matches S2-00 and S2-06a. |
+| 60-scenario benchmark (older Sprint 1 reported) | Precision **90.5%** (`0.9048`), Recall **79.2%** (`0.7917`), 0 policy mismatches, 27 reviews. | Pre-Sprint 1.5 baseline. Does not match current numbers (0.875 / 0.7368); both are recorded here and neither is changed. |
 | 360-row set, outcomes | new 220, replay 5, review 117, import_error 10, auto_merge 8 (360 total). | Reported by Antigravity. Not independently verified. |
 | 360-row set, identity | False merges 0. Missed matches 0. Reviews 117 of 185 (82 same person, 35 different people, 0 wrong target). Found 90 of 99. Automatic decisions 8, all correct. | Reported by Antigravity. Not independently verified. Same as the after-PR #15 record, so PR #16, #17, #18 and #19 did not move it. |
 | Hash pin | `eval/syntheticMetrics.js` pins `EXPECTED.import_results_sha256` to the S1-04 file (`33afd385...`). The fresh import hashed `865f6d1e...`. | Metrics were computed through the exported `joinRows` and `evaluate`, with no file edits. Backlog item BL-01 (P2). No change now. |
@@ -75,21 +82,15 @@ The held-review Decisions 1, 2, and 3 are not defined in the repo. The only repo
 
 ## Open
 
-- Aaron: confirm the authorization pull-forward (D-025). Closing Sprint 1.5 does not confirm it.
-- Aaron or Antigravity: sign in to the dashboard on Render and confirm it works. The hosted run and the `/health` 200 are reported; a real sign-in is not.
-- Check that all three advisory-lock call sites use the same key. PR #18's body names `hashtext('operator_org_' + org_id)` for operator creation and deactivation. PM did not read the code and did not identify the third call site.
-- S1.5-07 (D-023 docs and pending fixtures): CARRIED TO SPRINT 2. It is the first step of S2-06a.
-- S1.5-09 (stable lookup order): CARRIED TO SPRINT 2. It is acceptance item 9 of S2-06a.
-- S2-06b confirm design (optional candidate fan id, checked on the server) comes from Systems Architect as a detail within the approved scope. Aaron has not approved it separately.
-- S2-06a: `migration_023` is still the next free number (checked on `main` `15c52f9`: `022` is the last file; open PRs are #14 and #6, neither adds a migration). Re-check before building. Every reader of `confidence_score` must handle null (`GET /v1/conflicts` sorting, API contract docs, dashboard display).
-- Aaron: PR #17 open questions 1 and 3 (integration reads, demo init admin). Question 2 (last admin) is handled in code by merged PR #18.
-- Aaron: decide on PR #14, and the score-and-signal columns on the fan export (S2-04).
-- S2-05: S2-00 already reported Vitest 34 of 34. Aaron accepts that as the record, or the test is run again.
-- BL-01 (P2): make the hash pin in `eval/syntheticMetrics.js` optional or updatable. Not scheduled.
-- Confirm the Render service branch is `main` (`render.yaml` says so; the live service is not read here).
+- Reviewer email on a closed review and integration API key check: covered by automated tests in PR #21 (still open for live hosted spot-check if desired).
+- Advisory-lock call sites: confirm all three call sites use the same key (`hashtext('operator_org_' + org_id)`).
+- Aaron: confirm the authorization pull-forward (D-025).
+- Repo visibility: `AFranklin30/golden-record` is currently public (`private: false`).
+- Held-review Decision 3 (and Q2–Q6): status not reported.
+- Aaron: PR #17 open questions 1 and 3 (integration reads, demo init admin), and decide on closing stale PR #14.
+- Backlog (not scheduled): BL-01 (P2, optional/updatable hash pin in `eval/syntheticMetrics.js`); BL-02 (P3, hide deactivated operators); BL-03 (P3, flaky Jest parallel-worker session failures seen once); BL-04 (P3, `"Likely duplicates found"` label counts every flagged pair including kept-separate ones).
 - No CI workflow in the repo (`.github` is absent).
 - The README path C sentence is still wrong (README says the existing fan is returned). Do not change the resolver to match it.
-- Held-review Decision 3 and Q2 to Q6: status not reported.
 
 ## Entry gates for Sprint 2
 

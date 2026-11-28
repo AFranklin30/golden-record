@@ -235,6 +235,20 @@ Measured again on 2026-11-16 during `npx jest --forceExit`: 60 scenarios, 0 poli
 
 **Why.** Aaron decides when a sprint closes. The two carried tasks stay visible and are tied to the work that needs them, so they are not dropped and not counted as done.
 
+## D-031 — Dashboard export adds score, signals, matched partner, and review status; integration API export stays at 16 columns (S2-04)
+
+**Status:** APPROVED & IMPLEMENTED (Nov 28, 2026, PR #22 `80f33cd`).
+
+**Decision.** Approved by Aaron on Nov 28, 2026. The dashboard export (`GET /v1/dashboard/exports/fans`) appends four columns to the end of the 16-column fan snapshot: `confidence_score`, `signals_matched` (plain semicolon-separated text, not raw JSON), `matched_with_fan_id`, and `review_status` (20 columns total), using values already stored in `conflict_queue` (newest pair per fan; export row count unchanged). The integration API export (`GET /v1/export/fans`) remains unchanged at the original 16 columns (preserving D-017 for API integrations).
+
+## D-032 — Hosted Neon schema updated by hand for `import_batch.data_removed_at` and nullable `conflict_queue.confidence_score`
+
+**Status:** APPLIED (Nov 28, 2026).
+
+**Decision.** Two targeted schema statements were applied directly to the hosted Neon database:
+1. `ALTER TABLE import_batch ADD COLUMN IF NOT EXISTS data_removed_at timestamptz;` — `migrations/migration_020.sql` was **not** run on hosted Neon because `migration_020.sql` rewrites `audit_log_event_type_check` with an older list that would drop `'operator_created'`, `'operator_deactivated'`, and `'operator_promoted'` (already added by `021` and `022`, which also already include `'record_hidden'`).
+2. `ALTER TABLE conflict_queue ALTER COLUMN confidence_score DROP NOT NULL;` — matches `migrations/migration_023.sql` (D-026 / D-027) and verified `is_nullable = YES` on Neon.
+
 ## D-004 — Do not restore the deleted client evaluation
 
 **Status:** PROPOSED. Unchanged.

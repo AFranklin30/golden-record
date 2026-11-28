@@ -67,3 +67,13 @@ Unchanged, and still out unless Aaron writes a change:
 The first Sprint 0 draft asked to build a dashboard, a 60-scenario benchmark, and CSV intake. Those are withdrawn for the tip. They were an accurate description of `main` only.
 
 The open request is S0-06: Aaron accepts this corrected scope, or names what is still missing on `cc83b1b`.
+
+## Sprint 2 closeout update (Nov 28, 2026)
+
+- **Export scope (D-031, PR #22):** Aaron approved adding `confidence_score`, plain-text `signals_matched`, `matched_with_fan_id`, and `review_status` to the dashboard export (`GET /v1/dashboard/exports/fans`, 20 columns). The integration API export (`GET /v1/export/fans`) stays at the original 16 columns.
+- **Benchmark note:** Current 60-scenario benchmark reads precision `0.875` and recall `0.7368` with `0` policy mismatches (`32` reviews). Older reported Sprint 1 numbers (`90.5%` / `0.9048` and `79.2%` / `0.7917`, `27` reviews) do not match it. Both are recorded and neither is changed.
+- **Backlog (P2–P3, not scheduled):**
+  - `BL-01` (P2): Make the hash pin in `eval/syntheticMetrics.js` optional or updatable.
+  - `BL-02` (P3): Hide deactivated operators in the operator list UI.
+  - `BL-03` (P3): Investigate flaky Jest suites seen once (parallel-worker session failures).
+  - `BL-04` (P3): `"Likely duplicates found"` label on Overview counts every flagged pair, including kept-separate (`rejected`) ones.
