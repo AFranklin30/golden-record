@@ -133,6 +133,20 @@ function formatSignals(value) {
       .join('; ');
   }
   if (typeof value === 'object') {
+    if (typeof value.rule === 'string') {
+      const names = [value.rule];
+      if (Array.isArray(value.candidates)) {
+        for (const candidate of value.candidates) {
+          const text = formatSignals(candidate && candidate.signals);
+          if (text) {
+            for (const part of text.split('; ')) {
+              if (part && !names.includes(part)) names.push(part);
+            }
+          }
+        }
+      }
+      return names.join('; ');
+    }
     return Object.entries(value)
       .filter(([, v]) => Boolean(v))
       .map(([k]) => k.trim())

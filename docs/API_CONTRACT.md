@@ -203,7 +203,7 @@ Both endpoints return the same resolution shape (nfc adds one extra field, see b
 | `is_new_record` | bool | `true` if a brand-new fan was created by this call; `false` if an existing fan was matched. |
 | `requires_review` | bool | `true` for soft/conflict matches — a `conflict_queue` row was created for staff review. |
 | `conflict_id` | uuid/null | Present (non-null) only when `requires_review` is `true`. |
-| `confidence_score` | number | 1.0 for hard matches; the probabilistic score for soft/conflict. |
+| `confidence_score` | number \| null | 1.0 for hard matches; the probabilistic score for scored soft/conflict matches; `null` for never-scored holds (D-027, including D-023 multi-candidate holds). |
 | `linked_systems` | array | Distinct source systems linked to this fan. Populated only on a hard *existing*-match (`is_new_record: false`); empty array on every other branch. |
 | `linked_count` | number | **NEW — not documented in the prior contract.** Companion to `linked_systems`: its length on a hard existing-match, `0` on every other branch. |
 | `audit_event_id` | uuid | The `audit_log` row id for this resolution. |
@@ -393,7 +393,8 @@ List conflicts for the authenticated org, filterable by status.
 | 500 | Conflict queue could not be retrieved. |
 
 Each entry in `conflicts[]`: `{ conflict_id, fan_id_a, fan_id_b, confidence_score,
-signals_matched, status, created_at, reviewed_at }`, ordered by `confidence_score DESC`.
+signals_matched, status, created_at, reviewed_at }`, ordered by `confidence_score DESC NULLS LAST, created_at DESC`.
+`confidence_score` is `null` for never-scored holds (D-027; `signals_matched` carries `not_scored: true`). For D-023 multi-candidate reviews (D-026 Option A), `signals_matched` stores `{ rule, not_scored, veto_trigger_fan_ids, candidates[] }`.
 
 ### POST /v1/conflicts/:id/confirm
 

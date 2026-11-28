@@ -311,12 +311,199 @@ async function findBlockCandidates(inbound, org_id, db) {
   return { fanIds: Array.from(fanIdSet), blockResults, keysAvailable, fansByKey };
 }
 
+function normalizeExactName(value) {
+  if (value == null) return '';
+  return String(value).trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 function sameNormalizedName(left, right) {
   if (left == null || right == null) return false;
-  const normalize = (value) => String(value).trim().toLowerCase().replace(/\s+/g, ' ');
-  const a = normalize(left);
-  const b = normalize(right);
+  const a = normalizeExactName(left);
+  const b = normalizeExactName(right);
   return a !== '' && a === b;
+}
+
+const UNIQUE_IDENTIFIER_TYPES = new Set([
+  'email',
+  'phone',
+  'nfc_uid',
+  'nba_id',
+  'ticketmaster_id',
+  'guardian_email',
+  'guardian_phone',
+]);
+
+async function findD023Escalation({ inbound, identifier_type, linkResult, org_id, scoring_clock, db }) {
+  const normalizedName = normalizeExactName(inbound.name);
+  if (normalizedName === '' || inbound.dob == null) return null;
+
+  const exactNameFans = await db.query(
+    `SELECT DISTINCT f.id, f.created_at
+       FROM identifier_link il
+       JOIN fan f ON f.id = il.fan_id
+      WHERE il.org_id = $1
+        AND il.identifier_type = 'name'
+        AND LOWER(BTRIM(REGEXP_REPLACE(il.identifier_value, '\\s+', ' ', 'g'))) = $2
+        AND f.deleted_at IS NULL
+      ORDER BY f.created_at ASC, f.id ASC`,
+    [org_id, normalizedName]
+  );
+
+  const exactNameFanIds = exactNameFans.rows.map((row) => row.id);
+  if (exactNameFanIds.length < 2) return null;
+
+  const dobRows = await db.query(
+    `SELECT fan_id, identifier_value
+       FROM identifier_link
+      WHERE org_id = $1
+        AND identifier_type = 'dob'
+        AND fan_id = ANY($2::uuid[])`,
+    [org_id, exactNameFanIds]
+  );
+
+  const dobsByFan = new Map();
+  for (const id of exactNameFanIds) dobsByFan.set(id, []);
+  for (const row of dobRows.rows) {
+    if (textOrNull(row.identifier_value) != null) {
+      dobsByFan.get(row.fan_id).push(row.identifier_value);
+    }
+  }
+
+  const vetoTriggerFanIds = [];
+  for (const id of exactNameFanIds) {
+    const dobs = dobsByFan.get(id) || [];
+    if (dobs.length > 0 && dobs.every((value) => value !== inbound.dob)) {
+      vetoTriggerFanIds.push(id);
+    }
+  }
+  if (vetoTriggerFanIds.length === 0) return null;
+
+  const vetoSet = new Set(vetoTriggerFanIds);
+  const candidateRows = await db.query(
+    `SELECT f.id, f.org_id, f.created_at,
+            il_email.identifier_value    AS email,
+            il_email.last_seen_at        AS email_last_seen_at,
+            il_name.identifier_value     AS name,
+            il_name.last_seen_at         AS name_last_seen_at,
+            il_dob.identifier_value      AS dob,
+            il_dob.last_seen_at          AS dob_last_seen_at,
+            il_zip.identifier_value      AS zip,
+            il_zip.last_seen_at          AS zip_last_seen_at,
+            il_device.identifier_value   AS device_id,
+            il_device.last_seen_at       AS device_last_seen_at,
+            il_gemail.identifier_value   AS guardian_email,
+            il_gemail.last_seen_at       AS guardian_email_last_seen_at
+       FROM fan f
+       LEFT JOIN identifier_link il_email
+         ON il_email.fan_id = f.id
+        AND il_email.identifier_type = 'email'
+        AND il_email.org_id = $1
+       LEFT JOIN identifier_link il_name
+         ON il_name.fan_id = f.id
+        AND il_name.identifier_type = 'name'
+        AND il_name.org_id = $1
+       LEFT JOIN identifier_link il_dob
+         ON il_dob.fan_id = f.id
+        AND il_dob.identifier_type = 'dob'
+        AND il_dob.org_id = $1
+       LEFT JOIN identifier_link il_zip
+         ON il_zip.fan_id = f.id
+        AND il_zip.identifier_type = 'zip'
+        AND il_zip.org_id = $1
+       LEFT JOIN identifier_link il_device
+         ON il_device.fan_id = f.id
+        AND il_device.identifier_type = 'device_id'
+        AND il_device.org_id = $1
+       LEFT JOIN identifier_link il_gemail
+         ON il_gemail.fan_id = f.id
+        AND il_gemail.identifier_type = 'guardian_email'
+        AND il_gemail.org_id = $1
+      WHERE f.org_id = $1
+        AND f.deleted_at IS NULL
+        AND f.id = ANY($2::uuid[])
+      ORDER BY f.created_at ASC, f.id ASC`,
+    [org_id, exactNameFanIds]
+  );
+
+  // Deduplicate joined rows by fan id while preferring a matching dob row if present.
+  const candidateById = new Map();
+  for (const row of candidateRows.rows) {
+    const existing = candidateById.get(row.id);
+    if (!existing || (existing.dob !== inbound.dob && row.dob === inbound.dob)) {
+      candidateById.set(row.id, row);
+    }
+  }
+
+  let candidatesGated = 0;
+  let candidatesScored = 0;
+  const candidates = [];
+  for (const id of exactNameFanIds) {
+    const candidate = candidateById.get(id);
+    if (!candidate) continue;
+    const dobs = dobsByFan.get(id) || [];
+    const hasMatchingDob = dobs.includes(inbound.dob);
+
+    if (vetoSet.has(id)) {
+      candidates.push({
+        fan_id: id,
+        score: null,
+        not_scored: true,
+        signals: [{ signal: 'dob_veto' }],
+        disposition: 'vetoed_dob_conflict',
+        veto_triggered: true,
+      });
+      continue;
+    }
+
+    if (!passesSignalEligibilityGate(candidate, inbound)) {
+      candidatesGated++;
+      candidates.push({
+        fan_id: id,
+        score: null,
+        not_scored: true,
+        signals: [],
+        disposition: 'not_eligible',
+        veto_triggered: false,
+      });
+      continue;
+    }
+
+    candidatesScored++;
+    const scored = scoreMatch(candidate, inbound, scoring_clock);
+    const isExactEmailAuto = inbound.email != null
+      && candidate.email === inbound.email
+      && !populatedFirstNamesConflict(candidate.name, inbound.name);
+    const isExactNameAuto = hasMatchingDob && inbound.email != null;
+    const disposition = (isExactEmailAuto || isExactNameAuto) ? 'would_match' : 'needs_review';
+
+    candidates.push({
+      fan_id: id,
+      score: scored.score,
+      not_scored: false,
+      signals: scored.signals_matched,
+      disposition,
+      veto_triggered: false,
+    });
+  }
+
+  const withholdIdentifier = linkResult.rows.length > 0 && UNIQUE_IDENTIFIER_TYPES.has(identifier_type);
+  const primaryFanId = vetoTriggerFanIds[0];
+
+  return {
+    primaryFanId,
+    withholdIdentifier,
+    candidateIds: exactNameFanIds,
+    candidatesGated,
+    candidatesScored,
+    vetoTriggerFanIds,
+    candidates,
+    signalsPayload: {
+      rule: 'd023_multiple_exact_name_dob_conflict',
+      not_scored: true,
+      veto_trigger_fan_ids: vetoTriggerFanIds,
+      candidates,
+    },
+  };
 }
 
 function textOrNull(value) {
@@ -376,8 +563,9 @@ function reviewForRetrievedCandidate(candidates, inbound, block) {
 }
 
 function applyHeldReview(trace, best, heldReview) {
-  best.score = 0;
-  best.signals = [{ signal: heldReview.signal }];
+  best.score = null;
+  best.notScored = true;
+  best.signals = [{ signal: heldReview.signal, not_scored: true }];
   best.match = { id: heldReview.fanId };
   trace.scoring_status = 'performed';
   trace.skip_reason = null;
@@ -480,11 +668,34 @@ async function resolverEngine(input, db) {
        WHERE il.identifier_type = $1
          AND il.identifier_value = $2
          AND il.org_id = $3
-         AND f.deleted_at IS NULL`,
+         AND f.deleted_at IS NULL
+       ORDER BY il.first_seen_at ASC, il.fan_id ASC, il.id ASC`,
       [identifier_type, identifier_value, org_id]
     );
 
-    let takeHardMatch = linkResult.rows.length > 0;
+    const extra = input.identifiers || {};
+    const inboundForChecks = {
+      org_id:         org_id,
+      email:          identifier_type === 'email'          ? identifier_value : (extra.email          ?? null),
+      name:           identifier_type === 'name'           ? identifier_value : (extra.name           ?? null),
+      dob:            identifier_type === 'dob'            ? identifier_value : (extra.dob            ?? null),
+      zip:            identifier_type === 'zip'            ? identifier_value : (extra.zip            ?? null),
+      device_id:      identifier_type === 'device_id'      ? identifier_value : (extra.device_id      ?? null),
+      guardian_email: identifier_type === 'guardian_email' ? identifier_value : (extra.guardian_email ?? null),
+    };
+
+    // D-023: evaluate multiple exact-name candidates with a DOB conflict
+    // BEFORE finalizing any Path A hard match (including exact email).
+    const d023Escalation = await findD023Escalation({
+      inbound: inboundForChecks,
+      identifier_type,
+      linkResult,
+      org_id,
+      scoring_clock,
+      db,
+    });
+
+    let takeHardMatch = !d023Escalation && linkResult.rows.length > 0;
     let heldReview = null;
     if (takeHardMatch && (identifier_type === 'email' || identifier_type === 'name')) {
       const matchedFanId = linkResult.rows[0].fan_id;
@@ -563,6 +774,53 @@ async function resolverEngine(input, db) {
         `UPDATE identifier_link SET last_seen_at = NOW()
          WHERE identifier_type = $1 AND identifier_value = $2 AND org_id = $3`,
         [identifier_type, identifier_value, org_id]
+      );
+
+    } else if (d023Escalation) {
+      // D-023 — record-level escalation to Path D with all qualifying exact-name
+      // candidates preserved inside conflict_queue.signals_matched (D-026 Option A)
+      // and confidence_score = NULL + not_scored: true (D-027).
+      trace.inbound               = inboundForChecks;
+      trace.resolution_path       = 'D';
+      trace.scoring_status        = 'performed';
+      trace.skip_reason           = null;
+      trace.candidate_ids         = d023Escalation.candidateIds;
+      trace.candidates_considered = d023Escalation.candidates.length;
+      trace.candidates_gated      = d023Escalation.candidatesGated;
+      trace.candidates_scored     = d023Escalation.candidatesScored;
+      trace.best_candidate_id     = d023Escalation.primaryFanId;
+      trace.best_score            = 0;
+      trace.best_signals          = [{ signal: 'd023_multiple_exact_name_dob_conflict', not_scored: true }];
+
+      const new_fan_id = crypto.randomUUID();
+      fan_id           = new_fan_id;
+      match_type       = 'conflict';
+      confidence_score = null;
+      is_new_record    = true;
+
+      await db.query(
+        `INSERT INTO fan (id, org_id, stewardship_tier, record_version, created_at, updated_at)
+         VALUES ($1, $2, 'platform', 1, NOW(), NOW())`,
+        [new_fan_id, org_id]
+      );
+      if (!d023Escalation.withholdIdentifier) {
+        await db.query(
+          `INSERT INTO identifier_link
+             (fan_id, identifier_type, identifier_value, org_id, source_system,
+              schema_version, confidence_score, first_seen_at, last_seen_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())`,
+          [new_fan_id, identifier_type, identifier_value, org_id,
+           source_system, schema_version, 0.0]
+        );
+      }
+
+      conflict_id = crypto.randomUUID();
+      await db.query(
+        `INSERT INTO conflict_queue
+           (id, fan_id_a, fan_id_b, org_id, confidence_score, signals_matched, status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', NOW())`,
+        [conflict_id, d023Escalation.primaryFanId, new_fan_id, org_id,
+         null, JSON.stringify(d023Escalation.signalsPayload)]
       );
 
     } else {
@@ -809,7 +1067,7 @@ async function resolverEngine(input, db) {
                 schema_version, confidence_score, first_seen_at, last_seen_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())`,
             [new_fan_id, identifier_type, identifier_value, org_id,
-             source_system, schema_version, bestScore]
+             source_system, schema_version, bestScore === null ? 0.0 : bestScore]
           );
         }
 
