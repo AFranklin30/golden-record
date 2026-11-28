@@ -156,7 +156,8 @@ const EXPECTED_HEADER = [
   'email', 'name', 'dob', 'zip', 'device_id', 'guardian_email',
   'email_last_seen_at', 'name_last_seen_at', 'dob_last_seen_at',
   'zip_last_seen_at', 'device_last_seen_at', 'guardian_email_last_seen_at',
-  'merged_from'
+  'merged_from',
+  'confidence_score', 'signals_matched'
 ];
 
 describe('GET /v1/export/fans', () => {
@@ -198,7 +199,8 @@ describe('GET /v1/export/fans', () => {
     expect(row.email).toBe('only-email@example.com');
     for (const col of ['name', 'dob', 'zip', 'device_id', 'guardian_email',
                         'name_last_seen_at', 'dob_last_seen_at', 'zip_last_seen_at',
-                        'device_last_seen_at', 'guardian_email_last_seen_at', 'merged_from']) {
+                        'device_last_seen_at', 'guardian_email_last_seen_at', 'merged_from',
+                        'confidence_score', 'signals_matched']) {
       expect(row[col]).toBe('');
       expect(row[col]).not.toMatch(/null|undefined/i);
     }
@@ -444,6 +446,46 @@ describe('GET /v1/export/fans', () => {
     const isoDate = new Date().toISOString().slice(0, 10);
     expect(res.headers['content-disposition']).toContain('attachment');
     expect(res.headers['content-disposition']).toContain(`golden-record-fans-${isoDate}.csv`);
+  });
+
+  // ───────────────────────────────────────────────────────────────────────
+  // 14 — confidence_score and plain-text signals_matched from conflict_queue
+  // ───────────────────────────────────────────────────────────────────────
+  test('14 — includes stored confidence_score and plain-text signals_matched for a sample pair', async () => {
+    const fanA = await insertFan(orgId); fanIds.push(fanA);
+    const fanB = await insertFan(orgId); fanIds.push(fanB);
+    await insertIdentifier(fanA, orgId, 'email', 'pair-a@example.com');
+    await insertIdentifier(fanB, orgId, 'email', 'pair-b@example.com');
+
+    const conflictId = crypto.randomUUID();
+    conflictIds.push(conflictId);
+    await pool.query(
+      `INSERT INTO conflict_queue
+         (id, fan_id_a, fan_id_b, org_id, confidence_score, signals_matched, status, created_at)
+       VALUES ($1, $2, $3, $4, 0.825, $5::jsonb, 'pending', NOW())`,
+      [
+        conflictId,
+        fanA,
+        fanB,
+        orgId,
+        JSON.stringify([{ signal: 'email', score: 0.9 }, { signal: 'phone', score: 0.75 }]),
+      ]
+    );
+
+    const opAgent = request.agent(app);
+    await opAgent.post('/v1/dashboard/session').send({ email: operatorEmail, password: operatorPassword });
+    const res = await opAgent.get('/v1/dashboard/exports/fans');
+    expect(res.status).toBe(200);
+
+    const rows = parseCsv(res.text);
+    const rowA = rows.find(r => r.fan_id === fanA);
+    const rowB = rows.find(r => r.fan_id === fanB);
+    expect(rowA).toBeDefined();
+    expect(rowB).toBeDefined();
+    expect(rowA.confidence_score).toBe('0.825');
+    expect(rowA.signals_matched).toBe('email; phone');
+    expect(rowB.confidence_score).toBe('0.825');
+    expect(rowB.signals_matched).toBe('email; phone');
   });
 
 });

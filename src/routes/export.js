@@ -29,7 +29,8 @@ const CSV_HEADER = [
   'email', 'name', 'dob', 'zip', 'device_id', 'guardian_email',
   'email_last_seen_at', 'name_last_seen_at', 'dob_last_seen_at',
   'zip_last_seen_at', 'device_last_seen_at', 'guardian_email_last_seen_at',
-  'merged_from'
+  'merged_from',
+  'confidence_score', 'signals_matched'
 ];
 
 // Same 6-way LEFT JOIN shape as resolverEngine.js's candidate projection, but:
@@ -98,8 +99,39 @@ const MERGED_FROM_QUERY = `
   GROUP BY fan_id_target
 `;
 
+const CONFLICT_QUERY = `
+  SELECT fan_id_a, fan_id_b, confidence_score, signals_matched
+  FROM conflict_queue
+  WHERE org_id = $1
+  ORDER BY created_at DESC, id DESC
+`;
+
 function toCsvValue(value) {
   if (value === null || value === undefined) return '';
+  return String(value);
+}
+
+function formatSignals(value) {
+  if (!value) return '';
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (typeof item === 'string') return item.trim();
+        if (item && typeof item === 'object' && typeof item.signal === 'string') {
+          return item.signal.trim();
+        }
+        return '';
+      })
+      .filter(Boolean)
+      .join('; ');
+  }
+  if (typeof value === 'object') {
+    return Object.entries(value)
+      .filter(([, v]) => Boolean(v))
+      .map(([k]) => k.trim())
+      .filter(Boolean)
+      .join('; ');
+  }
   return String(value);
 }
 
@@ -132,32 +164,52 @@ router.get('/v1/export/fans', async (req, res) => {
       [export_run_id, org_id, EXPORT_TYPE, requested_by]
     );
 
-    const fanResult    = await req.db.query(FAN_PROJECTION_QUERY, [org_id]);
-    const mergedResult = await req.db.query(MERGED_FROM_QUERY, [org_id]);
+    const fanResult      = await req.db.query(FAN_PROJECTION_QUERY, [org_id]);
+    const mergedResult   = await req.db.query(MERGED_FROM_QUERY, [org_id]);
+    const conflictResult = await req.db.query(CONFLICT_QUERY, [org_id]);
 
     const mergedFromByFanId = new Map();
     for (const row of mergedResult.rows) {
       mergedFromByFanId.set(row.fan_id_target, row.merged_from);
     }
 
-    const dataRows = fanResult.rows.map(row => [
-      toCsvValue(row.id),
-      toCsvValue(row.created_at),
-      toCsvValue(row.updated_at),
-      toCsvValue(row.email),
-      toCsvValue(row.name),
-      toCsvValue(row.dob),
-      toCsvValue(row.zip),
-      toCsvValue(row.device_id),
-      toCsvValue(row.guardian_email),
-      toCsvValue(row.email_last_seen_at),
-      toCsvValue(row.name_last_seen_at),
-      toCsvValue(row.dob_last_seen_at),
-      toCsvValue(row.zip_last_seen_at),
-      toCsvValue(row.device_last_seen_at),
-      toCsvValue(row.guardian_email_last_seen_at),
-      toCsvValue(mergedFromByFanId.get(row.id))
-    ]);
+    const conflictByFanId = new Map();
+    for (const row of conflictResult.rows) {
+      const entry = {
+        confidence_score: row.confidence_score,
+        signals_matched: formatSignals(row.signals_matched),
+      };
+      if (row.fan_id_a && !conflictByFanId.has(row.fan_id_a)) {
+        conflictByFanId.set(row.fan_id_a, entry);
+      }
+      if (row.fan_id_b && !conflictByFanId.has(row.fan_id_b)) {
+        conflictByFanId.set(row.fan_id_b, entry);
+      }
+    }
+
+    const dataRows = fanResult.rows.map(row => {
+      const conflict = conflictByFanId.get(row.id);
+      return [
+        toCsvValue(row.id),
+        toCsvValue(row.created_at),
+        toCsvValue(row.updated_at),
+        toCsvValue(row.email),
+        toCsvValue(row.name),
+        toCsvValue(row.dob),
+        toCsvValue(row.zip),
+        toCsvValue(row.device_id),
+        toCsvValue(row.guardian_email),
+        toCsvValue(row.email_last_seen_at),
+        toCsvValue(row.name_last_seen_at),
+        toCsvValue(row.dob_last_seen_at),
+        toCsvValue(row.zip_last_seen_at),
+        toCsvValue(row.device_last_seen_at),
+        toCsvValue(row.guardian_email_last_seen_at),
+        toCsvValue(mergedFromByFanId.get(row.id)),
+        toCsvValue(conflict && conflict.confidence_score),
+        toCsvValue(conflict && conflict.signals_matched)
+      ];
+    });
 
     const csv = stringify([CSV_HEADER, ...dataRows]);
 
