@@ -32,6 +32,14 @@ const CSV_HEADER = [
   'merged_from'
 ];
 
+const DASHBOARD_CSV_HEADER = [
+  ...CSV_HEADER,
+  'confidence_score',
+  'signals_matched',
+  'matched_with_fan_id',
+  'review_status'
+];
+
 // Same 6-way LEFT JOIN shape as resolverEngine.js's candidate projection, but:
 //   - scoped to the whole org, no fan_id filter, no LIMIT (full snapshot, every call)
 //   - WHERE f.deleted_at IS NULL (merged-away fans never appear as their own row)
@@ -98,8 +106,39 @@ const MERGED_FROM_QUERY = `
   GROUP BY fan_id_target
 `;
 
+const CONFLICT_QUERY = `
+  SELECT fan_id_a, fan_id_b, confidence_score, signals_matched, status
+  FROM conflict_queue
+  WHERE org_id = $1
+  ORDER BY created_at DESC, id DESC
+`;
+
 function toCsvValue(value) {
   if (value === null || value === undefined) return '';
+  return String(value);
+}
+
+function formatSignals(value) {
+  if (!value) return '';
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (typeof item === 'string') return item.trim();
+        if (item && typeof item === 'object' && typeof item.signal === 'string') {
+          return item.signal.trim();
+        }
+        return '';
+      })
+      .filter(Boolean)
+      .join('; ');
+  }
+  if (typeof value === 'object') {
+    return Object.entries(value)
+      .filter(([, v]) => Boolean(v))
+      .map(([k]) => k.trim())
+      .filter(Boolean)
+      .join('; ');
+  }
   return String(value);
 }
 
@@ -132,6 +171,7 @@ router.get('/v1/export/fans', async (req, res) => {
       [export_run_id, org_id, EXPORT_TYPE, requested_by]
     );
 
+    const includeReviewColumns = Boolean(req.includeReviewColumns);
     const fanResult    = await req.db.query(FAN_PROJECTION_QUERY, [org_id]);
     const mergedResult = await req.db.query(MERGED_FROM_QUERY, [org_id]);
 
@@ -140,26 +180,62 @@ router.get('/v1/export/fans', async (req, res) => {
       mergedFromByFanId.set(row.fan_id_target, row.merged_from);
     }
 
-    const dataRows = fanResult.rows.map(row => [
-      toCsvValue(row.id),
-      toCsvValue(row.created_at),
-      toCsvValue(row.updated_at),
-      toCsvValue(row.email),
-      toCsvValue(row.name),
-      toCsvValue(row.dob),
-      toCsvValue(row.zip),
-      toCsvValue(row.device_id),
-      toCsvValue(row.guardian_email),
-      toCsvValue(row.email_last_seen_at),
-      toCsvValue(row.name_last_seen_at),
-      toCsvValue(row.dob_last_seen_at),
-      toCsvValue(row.zip_last_seen_at),
-      toCsvValue(row.device_last_seen_at),
-      toCsvValue(row.guardian_email_last_seen_at),
-      toCsvValue(mergedFromByFanId.get(row.id))
-    ]);
+    const conflictByFanId = new Map();
+    if (includeReviewColumns) {
+      const conflictResult = await req.db.query(CONFLICT_QUERY, [org_id]);
+      for (const row of conflictResult.rows) {
+        const signals = formatSignals(row.signals_matched);
+        if (row.fan_id_a && !conflictByFanId.has(row.fan_id_a)) {
+          conflictByFanId.set(row.fan_id_a, {
+            confidence_score: row.confidence_score,
+            signals_matched: signals,
+            matched_with_fan_id: row.fan_id_b,
+            review_status: row.status,
+          });
+        }
+        if (row.fan_id_b && !conflictByFanId.has(row.fan_id_b)) {
+          conflictByFanId.set(row.fan_id_b, {
+            confidence_score: row.confidence_score,
+            signals_matched: signals,
+            matched_with_fan_id: row.fan_id_a,
+            review_status: row.status,
+          });
+        }
+      }
+    }
 
-    const csv = stringify([CSV_HEADER, ...dataRows]);
+    const dataRows = fanResult.rows.map(row => {
+      const base = [
+        toCsvValue(row.id),
+        toCsvValue(row.created_at),
+        toCsvValue(row.updated_at),
+        toCsvValue(row.email),
+        toCsvValue(row.name),
+        toCsvValue(row.dob),
+        toCsvValue(row.zip),
+        toCsvValue(row.device_id),
+        toCsvValue(row.guardian_email),
+        toCsvValue(row.email_last_seen_at),
+        toCsvValue(row.name_last_seen_at),
+        toCsvValue(row.dob_last_seen_at),
+        toCsvValue(row.zip_last_seen_at),
+        toCsvValue(row.device_last_seen_at),
+        toCsvValue(row.guardian_email_last_seen_at),
+        toCsvValue(mergedFromByFanId.get(row.id))
+      ];
+      if (!includeReviewColumns) return base;
+      const conflict = conflictByFanId.get(row.id);
+      return [
+        ...base,
+        toCsvValue(conflict && conflict.confidence_score),
+        toCsvValue(conflict && conflict.signals_matched),
+        toCsvValue(conflict && conflict.matched_with_fan_id),
+        toCsvValue(conflict && conflict.review_status)
+      ];
+    });
+
+    const header = includeReviewColumns ? DASHBOARD_CSV_HEADER : CSV_HEADER;
+    const csv = stringify([header, ...dataRows]);
 
     await req.db.query(
       `UPDATE export_run SET status = 'success', row_count = $1, completed_at = NOW()

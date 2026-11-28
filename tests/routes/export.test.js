@@ -159,6 +159,11 @@ const EXPECTED_HEADER = [
   'merged_from'
 ];
 
+const EXPECTED_DASHBOARD_HEADER = [
+  ...EXPECTED_HEADER,
+  'confidence_score', 'signals_matched', 'matched_with_fan_id', 'review_status'
+];
+
 describe('GET /v1/export/fans', () => {
 
   // ───────────────────────────────────────────────────────────────────────
@@ -444,6 +449,79 @@ describe('GET /v1/export/fans', () => {
     const isoDate = new Date().toISOString().slice(0, 10);
     expect(res.headers['content-disposition']).toContain('attachment');
     expect(res.headers['content-disposition']).toContain(`golden-record-fans-${isoDate}.csv`);
+  });
+
+  // ───────────────────────────────────────────────────────────────────────
+  // 14 — dashboard export includes all 4 review columns for a sample pair
+  // ───────────────────────────────────────────────────────────────────────
+  test('14 — dashboard export includes confidence_score, plain-text signals_matched, matched_with_fan_id, and review_status', async () => {
+    const fanA = await insertFan(orgId); fanIds.push(fanA);
+    const fanB = await insertFan(orgId); fanIds.push(fanB);
+    const fanSolo = await insertFan(orgId); fanIds.push(fanSolo);
+    await insertIdentifier(fanA, orgId, 'email', 'pair-a@example.com');
+    await insertIdentifier(fanB, orgId, 'email', 'pair-b@example.com');
+    await insertIdentifier(fanSolo, orgId, 'email', 'pair-solo@example.com');
+
+    const conflictId = crypto.randomUUID();
+    conflictIds.push(conflictId);
+    await pool.query(
+      `INSERT INTO conflict_queue
+         (id, fan_id_a, fan_id_b, org_id, confidence_score, signals_matched, status, created_at)
+       VALUES ($1, $2, $3, $4, 0.825, $5::jsonb, 'pending', NOW())`,
+      [
+        conflictId,
+        fanA,
+        fanB,
+        orgId,
+        JSON.stringify([{ signal: 'email', score: 0.9 }, { signal: 'phone', score: 0.75 }]),
+      ]
+    );
+
+    const opAgent = request.agent(app);
+    await opAgent.post('/v1/dashboard/session').send({ email: operatorEmail, password: operatorPassword });
+    const res = await opAgent.get('/v1/dashboard/exports/fans');
+    expect(res.status).toBe(200);
+
+    const header = res.text.trim().split('\n')[0].split(',');
+    expect(header).toEqual(EXPECTED_DASHBOARD_HEADER);
+
+    const rows = parseCsv(res.text);
+    const rowA = rows.find(r => r.fan_id === fanA);
+    const rowB = rows.find(r => r.fan_id === fanB);
+    const rowSolo = rows.find(r => r.fan_id === fanSolo);
+    expect(rowA).toBeDefined();
+    expect(rowB).toBeDefined();
+    expect(rowSolo).toBeDefined();
+
+    expect(rowA.confidence_score).toBe('0.825');
+    expect(rowA.signals_matched).toBe('email; phone');
+    expect(rowA.matched_with_fan_id).toBe(fanB);
+    expect(rowA.review_status).toBe('pending');
+
+    expect(rowB.confidence_score).toBe('0.825');
+    expect(rowB.signals_matched).toBe('email; phone');
+    expect(rowB.matched_with_fan_id).toBe(fanA);
+    expect(rowB.review_status).toBe('pending');
+
+    expect(rowSolo.confidence_score).toBe('');
+    expect(rowSolo.signals_matched).toBe('');
+    expect(rowSolo.matched_with_fan_id).toBe('');
+    expect(rowSolo.review_status).toBe('');
+  });
+
+  // ───────────────────────────────────────────────────────────────────────
+  // 15 — integration API export keeps the original 16-column header
+  // ───────────────────────────────────────────────────────────────────────
+  test('15 — /v1/export/fans keeps the original 16-column header without dashboard review columns', async () => {
+    const res = await auth(request(app).get('/v1/export/fans'), rawKey);
+    expect(res.status).toBe(200);
+    const header = res.text.trim().split('\n')[0].split(',');
+    expect(header).toEqual(EXPECTED_HEADER);
+    expect(header).toHaveLength(16);
+    expect(header).not.toContain('confidence_score');
+    expect(header).not.toContain('signals_matched');
+    expect(header).not.toContain('matched_with_fan_id');
+    expect(header).not.toContain('review_status');
   });
 
 });

@@ -792,6 +792,7 @@ router.post('/v1/dashboard/conflicts/:id/unmerge', (req, res) => {
 });
 
 router.get('/v1/dashboard/exports/fans', (req, res) => {
+  req.includeReviewColumns = true;
   dispatch(exportRouter, req, res, '/v1/export/fans');
 });
 
