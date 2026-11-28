@@ -45,6 +45,7 @@ psql "$DATABASE_URL" -f migrations/migration_019.sql
 psql "$DATABASE_URL" -f migrations/migration_020.sql
 psql "$DATABASE_URL" -f migrations/migration_021.sql
 psql "$DATABASE_URL" -f migrations/migration_022.sql
+psql "$DATABASE_URL" -f migrations/migration_023.sql
 ```
 
 | File | What it adds | After |
@@ -71,6 +72,14 @@ psql "$DATABASE_URL" -f migrations/migration_022.sql
 | 020 | `import_batch.data_removed_at` and `record_hidden` | 019 |
 | 021 | `operator.role`, `audit_log` actor attribution columns, `import_batch` creator columns, `operator_created` / `operator_deactivated` | 020 |
 | 022 | backfill earliest active operator to `admin` for orgs without an active admin; add `operator_promoted` audit event type | 021 |
+| 023 | make `conflict_queue.confidence_score` nullable (D-026 / D-027) | 022 |
+
+### Hosted Neon state (Nov 28, 2026)
+
+On the existing hosted Neon database (`golden_record`), `migration_001`–`migration_019` were applied during initial setup, followed by `migration_021` and `migration_022` on Nov 27, 2026. Two targeted statements were then applied by hand on Nov 28, 2026:
+
+1. `ALTER TABLE import_batch ADD COLUMN IF NOT EXISTS data_removed_at timestamptz;` — `migration_020.sql` was **not** run because it rewrites `audit_log_event_type_check` without the newer `021`/`022` event types (`operator_created`, `operator_deactivated`, `operator_promoted`), and `022` already includes `record_hidden`.
+2. `ALTER TABLE conflict_queue ALTER COLUMN confidence_score DROP NOT NULL;` — matches `migration_023.sql`; confirmed `is_nullable = YES`.
 
 `org`, `operator`, and `operator_session` have no RLS. Sign-in reads them before `app.current_org_id` exists. Every other application table has `ENABLE` and `FORCE ROW LEVEL SECURITY` and a `tenant_isolation` policy:
 
