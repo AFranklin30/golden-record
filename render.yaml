@@ -8,6 +8,7 @@ services:
     region: ohio
     plan: free
     branch: main
+    healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production

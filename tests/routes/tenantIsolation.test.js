@@ -47,10 +47,11 @@ async function ensureAppRole(password) {
       staging_household_data,
       merge_history,
       export_run,
+      import_batch,
       import_row
       TO golden_record_app
   `);
-  await pool.query('GRANT SELECT, INSERT ON household, related_fans, import_batch TO golden_record_app');
+  await pool.query('GRANT SELECT, INSERT ON household, related_fans TO golden_record_app');
   await pool.query('GRANT SELECT, INSERT ON audit_log, ingest_failures TO golden_record_app');
   await pool.query('GRANT INSERT ON resolution_trace TO golden_record_app');
 }
