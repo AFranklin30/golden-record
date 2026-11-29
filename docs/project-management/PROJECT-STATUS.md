@@ -1,8 +1,8 @@
 # Golden Record — Project Status
 
-Snapshot dated Nov 28, 2026 (CT), Sprint 2 closeout.
+Snapshot dated Nov 28, 2026 (CT), Sprint 3 closeout.
 
-`main` is the source of truth at `84e5e7c` (PR #25 merge, Nov 28, 2026, bringing PR #24 / S2-06b to `main`). Sprint 2 merges on `main` (Nov 28, 2026): PR #20 (`091850f`), PR #21 (`848c3bb`, S2-03), PR #22 (`80f33cd`, S2-04), PR #23 (`349b525`, S2-06a), PR #24 (`0f16a29`, S2-06b into S2-06a), PR #25 (`84e5e7c`, S2-06b into `main`). `render.yaml` sets `branch: main` (D-020).
+`main` is the source of truth at `88de9f3` (PR #28 merge, Nov 28, 2026). Sprint 3 merges on `main` (Nov 28, 2026): PR #26 (`8fa871a`, Sprint 2 closeout docs), PR #27 (`88fe6f2`, S3-03 Render `healthCheckPath`, `import_batch` `UPDATE` grant, hosted RLS verification), and PR #28 (`88de9f3`, S3-04 Express JSON error handler). `render.yaml` sets `branch: main` (D-020).
 
 Numbers marked "reported" were not run by PM. They are labeled UNVERIFIED. Nothing here is a new PM measurement. The S2-00 numbers were run by Antigravity in Aaron's terminal and reported to PM.
 
@@ -10,17 +10,18 @@ Numbers marked "reported" were not run by PM. They are labeled UNVERIFIED. Nothi
 
 | | |
 |---|---|
-| Health | Green on `main` (`84e5e7c`): Jest 46 suites (748 passed, 0 failed, 1 skipped), Vitest 11 files (39 of 39), web build ok. Hosted Neon schema updated by hand for `import_batch.data_removed_at` and nullable `conflict_queue.confidence_score`. |
+| Health | Green on `main` (`88de9f3`): Jest 47 suites (753 passed, 0 failed, 1 skipped via `--runInBand`), Vitest 11 files (39 of 39). Hosted Neon schema, `import_batch` `UPDATE` grant, and hosted RLS verified; Render `/health` check active; synthetic demo data confirmed live. |
 | Current milestone | Commercial demo on the existing engine. |
-| Current sprint | Sprint 2, show the decisions — COMPLETED Nov 28, 2026. Recommend proceed to Sprint 3: pending Aaron's approval. |
-| `main` | `84e5e7c`. Render deploys this branch. |
+| Current sprint | Sprint 3, hosted demo — **COMPLETED Nov 28, 2026**. **Recommend PROCEED to Sprint 4** (pending Aaron's approval). |
+| `main` | `88de9f3`. Render deploys this branch. |
 | Sprint 0 tasks | 7 of 7 COMPLETED. |
 | Sprint 1 tasks | 7 of 7 COMPLETED (Nov 18, 2026). |
 | Sprint 1.5 | COMPLETED Nov 27, 2026, closed by Aaron at 11:29 PM CT (D-030). Carried-in S1.5-07 and S1.5-09 completed in Sprint 2 via PR #23. |
-| Pulled forward | Operator authorization (D-024): built and merged (PR #17, PR #18). Aaron's confirmation of the move is not recorded (D-025). Hosted `migration_021` and `migration_022` done; `import_batch.data_removed_at` and nullable `conflict_queue.confidence_score` applied by hand (D-032). |
+| Pulled forward | Operator authorization (D-024): built and merged (PR #17, PR #18). Aaron's confirmation of the move is not recorded (D-025). Hosted `migration_021` and `migration_022` done; `import_batch.data_removed_at`, nullable `conflict_queue.confidence_score`, and `UPDATE` on `import_batch` applied by hand (D-032). |
 | Sprint 2 | 8 of 8 tasks COMPLETED (S2-00 through S2-06b, PR #21–#25). |
-| Blockers | None. Open checks remain (see Open below). |
-| Next action | Aaron's approval to proceed to Sprint 3. |
+| Sprint 3 | 5 of 5 tasks COMPLETED (S3-01 through S3-05, PR #27–#28). |
+| Blockers | None. Open/deferred items recorded below. |
+| Next action | Aaron's approval to proceed to Sprint 4. |
 
 ## What is done
 
@@ -42,18 +43,19 @@ Numbers marked "reported" were not run by PM. They are labeled UNVERIFIED. Nothi
 | PR #23 (S2-06a D-023 multi-candidate engine + `migration_023`) | Merged Nov 28, 2026 (`349b525`). Adds `migrations/migration_023.sql` (`conflict_queue.confidence_score` nullable), stable lookup `ORDER BY` (S1.5-09), D-023 escalation before Path A including exact email, D-026 Option A candidate storage, D-027 `NULL` + `not_scored: true`, and null-safe readers. |
 | PR #24 + PR #25 (S2-06b multi-candidate review screen) | PR #24 (`0f16a29`, into S2-06a branch) and follow-up PR #25 (`84e5e7c`, into `main`), merged Nov 28, 2026. Shows all candidates with score / `"Not scored"`, plain-word signals, hold reason, and `candidate_fan_id` confirm swap. |
 | Hosted database manual updates (Nov 28, 2026) | `import_batch.data_removed_at` added by hand (`migration_020.sql` was NOT run because it would drop newer audit event types from `021`/`022`). `conflict_queue.confidence_score` made nullable by hand (matches `migration_023.sql`; verified `is_nullable = YES`). `UPDATE` on `import_batch` granted to `golden_record_app` by hand. |
-| Hosted RLS check | **COMPLETED (Nov 28, 2026).** Verified on a temporary Neon branch (`rls-check`, deleted afterward): all 16 tenant tables have RLS enabled and forced, `golden_record_app` has no `BYPASSRLS`, cross-org reads returned `0` rows (`fan`, `import_batch`, `conflict_queue`, `audit_log`), and unset org errored with `"invalid input syntax for type uuid"`. |
-| S3-04 (Express JSON error handler) | **COMPLETED (Nov 28, 2026).** Added global 4-arg Express error handler as the last `app.use` in `index.js` returning clean `{ "error": "internal_error" }` JSON (status 500 or error's `< 500` status) without stack traces or request-body logging, with Jest coverage in `tests/routes/errorHandler.test.js`. |
+| Hosted RLS check | **COMPLETED (Nov 28, 2026, PR #27 `88fe6f2`).** Verified on a temporary Neon branch (`rls-check`, deleted afterward): all 16 tenant tables have RLS enabled and forced, `golden_record_app` has no `BYPASSRLS`, cross-org reads returned `0` rows (`fan`, `import_batch`, `conflict_queue`, `audit_log`), and unset org errored with `"invalid input syntax for type uuid"`. Also added `healthCheckPath: /health` in `render.yaml` (confirmed in Render settings). |
+| S3-04 (Express JSON error handler) | **COMPLETED (Nov 28, 2026, PR #28 `88de9f3`).** Added global 4-arg Express error handler as the last `app.use` in `index.js` returning clean `{ "error": "internal_error" }` JSON (status 500 or error's `< 500` status) without stack traces or request-body logging, with Jest coverage in `tests/routes/errorHandler.test.js`. |
+| S3-05 (Hosted end-to-end check) | **COMPLETED (Nov 28, 2026).** 200-record synthetic dataset from Nov 14 is loaded on hosted; Aaron confirmed Overview, Imported records, Review queue, and Exports all show data. Re-upload replay finding logged as `BL-05` (P2). |
 | Dashboard | `web/` is on `main` with Overview (including 4 summary boxes), Imports, Records, Reviews (including multi-candidate D-023 view and `"Not scored"`), Exports (20-column dashboard CSV), and Account. |
 
 ## Numbers
 
-Sprint 2 closeout on `main` `84e5e7c` (Nov 28, 2026):
+Sprint 3 closeout on `main` `88de9f3` (Nov 28, 2026):
 
 | | Value | Notes |
 |---|---|---|
-| Jest | 46 of 46 suites. 748 passed, 0 failed, 1 skipped (749). | Full local run on `84e5e7c`. |
-| Vitest | 11 files, 39 of 39 passed. Web build ok. | Full local run on `84e5e7c`. |
+| Jest | 47 of 47 suites. 753 passed, 0 failed, 1 skipped (754). | Run with `FIRESTORE_SYNC=off npx jest --forceExit --runInBand` (parallel run hit 2 transient `BL-03` flakes). |
+| Vitest | 11 files, 39 of 39 passed, 0 failed, 0 skipped. | `npm --prefix web test`. |
 | 60-scenario benchmark (current) | 60 scenarios. 0 policy mismatches. Precision **0.875** (14 TP, 2 FP). Recall **0.7368** (14 TP, 5 FN). F1 0.8. 32 reviews. | Matches S2-00 and S2-06a. |
 | 60-scenario benchmark (older Sprint 1 reported) | Precision **90.5%** (`0.9048`), Recall **79.2%** (`0.7917`), 0 policy mismatches, 27 reviews. | Pre-Sprint 1.5 baseline. Does not match current numbers (0.875 / 0.7368); both are recorded here and neither is changed. |
 | 360-row set, outcomes | new 220, replay 5, review 117, import_error 10, auto_merge 8 (360 total). | Reported by Antigravity. Not independently verified. |
@@ -90,7 +92,8 @@ The held-review Decisions 1, 2, and 3 are not defined in the repo. The only repo
 - Repo visibility: `AFranklin30/golden-record` is currently public (`private: false`).
 - Held-review Decision 3 (and Q2–Q6): status not reported.
 - Aaron: PR #17 open questions 1 and 3 (integration reads, demo init admin), and decide on closing stale PR #14.
-- Backlog (not scheduled): BL-01 (P2, optional/updatable hash pin in `eval/syntheticMetrics.js`); BL-02 (P3, hide deactivated operators); BL-03 (P3, flaky Jest parallel-worker session failures seen once); BL-04 (P3, `"Likely duplicates found"` label counts every flagged pair including kept-separate ones).
+- Backlog (not scheduled): `BL-01` (P2, optional/updatable hash pin in `eval/syntheticMetrics.js`); `BL-05` (P2, don't create empty import batch on full CSV replay and show `"All rows were already imported."`); `BL-02` (P3, hide deactivated operators); `BL-03` (P3, flaky Jest parallel-worker failures); `BL-04` (P3, `"Likely duplicates found"` label counts every flagged pair including kept-separate ones).
+- Deferred from Sprint 3 (not needed for Sprint 4 demos): allow re-importing a file after its earlier import is hidden; password reset; integration key minting on hosted; login-specific rate limit; CSRF `Origin`/`Referer` check; `schema_migrations` tracking table (details in `SCOPE-AND-BACKLOG.md`).
 - No CI workflow in the repo (`.github` is absent).
 - The README path C sentence is still wrong (README says the existing fan is returned). Do not change the resolver to match it.
 
