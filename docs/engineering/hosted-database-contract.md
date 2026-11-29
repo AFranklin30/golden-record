@@ -1,6 +1,6 @@
 # Hosted database contract
 
-This is the contract for a fresh Neon database and for the process that connects to it. It does not create the database. Row-level security has been executed on local Postgres as `golden_record_app`. It has not been executed on Neon.
+This is the contract for a fresh Neon database and for the process that connects to it. It does not create the database. Row-level security has been verified on local Postgres as `golden_record_app` and on hosted Neon (Nov 28, 2026, on a temporary `rls-check` branch).
 
 The running service keeps a pool of at most 5 connections and sets `app.current_org_id` for the life of the borrowed connection (`set_config` with the third argument `false`). That setting is what the tenant policy reads. Two consequences follow.
 
@@ -76,10 +76,21 @@ psql "$DATABASE_URL" -f migrations/migration_023.sql
 
 ### Hosted Neon state (Nov 28, 2026)
 
-On the existing hosted Neon database (`golden_record`), `migration_001`–`migration_019` were applied during initial setup, followed by `migration_021` and `migration_022` on Nov 27, 2026. Two targeted statements were then applied by hand on Nov 28, 2026:
+On the existing hosted Neon database (`golden_record`), `migration_001`–`migration_019` were applied during initial setup, followed by `migration_021` and `migration_022` on Nov 27, 2026. Targeted statements were then applied by hand on Nov 28, 2026:
 
 1. `ALTER TABLE import_batch ADD COLUMN IF NOT EXISTS data_removed_at timestamptz;` — `migration_020.sql` was **not** run because it rewrites `audit_log_event_type_check` without the newer `021`/`022` event types (`operator_created`, `operator_deactivated`, `operator_promoted`), and `022` already includes `record_hidden`.
 2. `ALTER TABLE conflict_queue ALTER COLUMN confidence_score DROP NOT NULL;` — matches `migration_023.sql`; confirmed `is_nullable = YES`.
+3. `GRANT UPDATE ON import_batch TO golden_record_app;` — hand-applied on hosted on Nov 28, 2026 so `golden_record_app` grants on `import_batch` are now `INSERT`, `SELECT`, and `UPDATE` (required by `POST /v1/dashboard/imports/:id/remove`).
+
+#### Hosted RLS verification (Nov 28, 2026)
+
+Hosted row-level security was verified on Nov 28, 2026 on a temporary Neon branch named `rls-check`, which was deleted after verification:
+
+- All 16 tenant tables have RLS enabled (`ENABLE ROW LEVEL SECURITY`) and forced (`FORCE ROW LEVEL SECURITY`).
+- `golden_record_app` has no `BYPASSRLS`.
+- As a fake second org, `golden_record_app` saw `0` of the other org's rows in `fan`, `import_batch`, `conflict_queue`, and `audit_log`.
+- With no org set, querying a tenant table errored with `"invalid input syntax for type uuid"`.
+- Note: on the temporary `rls-check` branch only, the Neon owner needed `GRANT golden_record_app TO CURRENT_USER` in order to test as `golden_record_app`.
 
 `org`, `operator`, and `operator_session` have no RLS. Sign-in reads them before `app.current_org_id` exists. Every other application table has `ENABLE` and `FORCE ROW LEVEL SECURITY` and a `tenant_isolation` policy:
 
@@ -144,10 +155,11 @@ GRANT SELECT, INSERT, UPDATE ON
   staging_household_data,
   merge_history,
   export_run,
+  import_batch,
   import_row
   TO golden_record_app;
 
-GRANT SELECT, INSERT ON household, related_fans, import_batch TO golden_record_app;
+GRANT SELECT, INSERT ON household, related_fans TO golden_record_app;
 GRANT SELECT, INSERT ON audit_log, ingest_failures TO golden_record_app;
 GRANT INSERT ON resolution_trace TO golden_record_app;
 ```
@@ -256,7 +268,7 @@ These stay out of this slice.
 - `express.json()` caps a body near 100 KB. The CSV guard allows 1,000,000 characters, and a larger file never reaches that guard.
 - A CSV import runs to completion inside the request.
 - `SameSite=Lax` is the CSRF control. Origin and Referer checks are not added.
-- Hosted row-level security is not verified. The local proof is `golden_record_app` on localhost.
+- Hosted row-level security was verified on Nov 28, 2026 on a temporary Neon branch (`rls-check`, deleted afterward).
 - A real customer file needs a backup and a tested restore that does not depend on Neon's free-tier history.
 - More than one operator, and any staff role beyond that single identity, is future product work.
 
