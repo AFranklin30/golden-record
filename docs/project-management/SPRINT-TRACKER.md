@@ -10,9 +10,11 @@ Sprint 1 is COMPLETED as of Nov 18, 2026. It started Nov 16, 2026. S1-01 through
 
 Sprint 1.5 is COMPLETED as of Nov 27, 2026. Aaron closed it at 11:29 PM CT (D-030). 7 of 9 tasks are COMPLETED. S1.5-07 (D-023 docs and pending fixtures) and S1.5-09 (stable lookup order) are CARRIED TO SPRINT 2, not completed.
 
-Sprint 2 is COMPLETED as of Nov 28, 2026 (started Nov 27, 2026). S2-00 through S2-06b are all COMPLETED on `main` at `84e5e7c` (PR #20–#25). Recommend proceed to Sprint 3: pending Aaron's approval.
+Sprint 2 is COMPLETED as of Nov 28, 2026 (started Nov 27, 2026). S2-00 through S2-06b are all COMPLETED on `main` at `84e5e7c` (PR #20–#25).
 
-Source of truth is `main` at `84e5e7c` (PR #25 merge, Nov 28, 2026). `render.yaml` sets `branch: main` (D-020). The Sprint 0 and Sprint 1 records below were written against earlier commits and are unchanged.
+Sprint 3 is COMPLETED as of Nov 28, 2026. S3-01 through S3-05 are all COMPLETED on `main` at `88de9f3` (PR #27–#28). **Recommend PROCEED to Sprint 4** (pending Aaron's approval).
+
+Source of truth is `main` at `88de9f3` (PR #28 merge, Nov 28, 2026). `render.yaml` sets `branch: main` (D-020). The Sprint 0 and Sprint 1 records below were written against earlier commits and are unchanged.
 
 ## What changed in the correction
 
@@ -384,4 +386,28 @@ This is the baseline that S2-06a compares against: 0 false merges, 0 missed matc
 - Held-review Decision 3 status.
 - P3 backlog items added: hide deactivated operators (BL-02); flaky Jest parallel-worker session failures seen once (BL-03); `"Likely duplicates found"` label counts every flagged pair including kept-separate ones (BL-04).
 
-**Recommend proceed to Sprint 3: pending Aaron's approval.**
+## Sprint 3 review (Nov 28, 2026)
+
+**Objective:** Make the hosted Golden Record (Render + Neon) reliable enough for a buyer demo.
+
+**Objective met:** **Yes.** All 5 Sprint 3 tasks (S3-01 through S3-05) are **COMPLETED** on `main` at `88de9f3`:
+
+| ID | Description | Status | Evidence |
+|---|---|---|---|
+| S3-01 | Hosted schema & grants check + hand-applied `UPDATE` grant on `import_batch` | COMPLETED (Nov 28, 2026) | Verified on hosted Neon; `GRANT UPDATE ON import_batch TO golden_record_app` applied by hand; documented in `hosted-database-contract.md` and `tests/routes/tenantIsolation.test.js` (PR #27, `88fe6f2`). |
+| S3-02 | Hosted RLS verification on temporary Neon branch (`rls-check`) | COMPLETED (Nov 28, 2026) | All 16 tenant tables RLS enabled & forced, `golden_record_app` has no `BYPASSRLS`, cross-org reads saw `0` rows (`fan`, `import_batch`, `conflict_queue`, `audit_log`), unset org errored `"invalid input syntax for type uuid"`; `rls-check` branch deleted; recorded in PR #27 (`88fe6f2`). |
+| S3-03 | `healthCheckPath: /health` in `render.yaml` & Render settings | COMPLETED (Nov 28, 2026) | Confirmed `GET /health` returns 200 without auth or tenant queries; merged in PR #27 (`88fe6f2`) and confirmed in Render settings. |
+| S3-04 | Express global JSON error handler | COMPLETED (Nov 28, 2026) | Final 4-arg `app.use(errorHandler)` in `index.js` returns `{ "error": "internal_error" }` without stack traces or body logging; tested in `tests/routes/errorHandler.test.js` (PR #28, `88de9f3`). |
+| S3-05 | Hosted end-to-end demo check on 200-record synthetic dataset | COMPLETED (Nov 28, 2026) | Nov 14 200-record synthetic dataset is loaded on hosted; Aaron confirmed Overview, Imported records, Review queue, and Exports all show data. |
+
+### Test verification on `main` (`88de9f3`, Nov 28, 2026)
+
+- **Jest (`FIRESTORE_SYNC=off npx jest --forceExit --runInBand`):** 47 of 47 suites passed — **753 passed, 0 failed, 1 skipped** (754 total). *(Note: an earlier parallel run hit 2 transient `BL-03` flakes in `export.test.js` and `household.test.js`; `--runInBand` passed cleanly.)*
+- **Vitest (`npm --prefix web test`):** 11 of 11 files passed — **39 passed, 0 failed, 0 skipped** (39 total).
+
+### Findings & Deferred items
+
+- **CSV re-upload replay finding (S3-05):** Re-uploading the same CSV creates an empty `import_batch` with `0` rows and no message because previously imported rows are skipped as replays (`uq_import_row_key` + `ON CONFLICT DO NOTHING`). Logged as **`BL-05` (P2)** (don't create an empty import; show `"All rows were already imported."`) and a **DEFERRED** item (allow re-importing a file after its earlier import is hidden).
+- **Sprint 3 audit items (all `DEFERRED`, none required for Sprint 4 buyer demos):** password reset, integration key minting on hosted, login-specific rate limit, CSRF `Origin`/`Referer` check, and `schema_migrations` tracking table (details in `SCOPE-AND-BACKLOG.md`).
+
+**Recommendation: PROCEED to Sprint 4** (pending Aaron's approval). Hosted Render + Neon is verified end to end with RLS proven, health checks active, clean JSON error handling deployed, and synthetic demo data live.

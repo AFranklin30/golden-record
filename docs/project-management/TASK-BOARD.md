@@ -1,8 +1,8 @@
 # Golden Record — Task Board
 
-Updated Nov 28, 2026 (CT) for Sprint 2 closeout (pending Aaron's approval to proceed to Sprint 3). Status values: NOT STARTED, IN PROGRESS, BLOCKED, COMPLETED, DEFERRED, CARRIED TO SPRINT 2.
+Updated Nov 28, 2026 (CT) for Sprint 3 closeout (pending Aaron's approval to proceed to Sprint 4). Status values: NOT STARTED, IN PROGRESS, BLOCKED, COMPLETED, DEFERRED, CARRIED TO SPRINT 2.
 
-Source of truth is `main` at `84e5e7c` (PR #25 merge, Nov 28, 2026, bringing PR #24 / S2-06b to `main`). Sprint 2 PRs merged on Nov 28, 2026: PR #20 (`091850f`, Sprint 1.5 closeout docs), PR #21 (`848c3bb`, S2-03 Overview summary counts + S2-02 follow-up tests), PR #22 (`80f33cd`, S2-04 dashboard export score/signals), PR #23 (`349b525`, S2-06a D-023 multi-candidate engine + `migration_023.sql`), PR #24 (`0f16a29`, S2-06b review screen into S2-06a branch), and PR #25 (`84e5e7c`, S2-06b into `main`). Sprint 2 is on this board. Sprint 3 and later are not, except one gate.
+Source of truth is `main` at `88de9f3` (PR #28 merge, Nov 28, 2026). Sprint 3 PRs merged on Nov 28, 2026: PR #27 (`88fe6f2`, S3-03 Render `healthCheckPath`, `import_batch` `UPDATE` grant record, hosted RLS verification) and PR #28 (`88de9f3`, S3-04 Express global JSON error handler). Sprint 2 PRs merged earlier on Nov 28, 2026: PR #20–#26.
 
 Sizes are planning sizes, not measured time. S is a focused slice. M is a main slice. L is more than one main slice.
 
@@ -124,6 +124,12 @@ All MET as of Nov 27, 2026.
 | BL-02 | Hide deactivated operators in the operator list UI. | P3 | NOT STARTED | S | — | Filter or toggle in `web/src/features/account/Account.tsx`. | Deactivated operators are hidden by default (or behind a toggle) so active staff stay prominent. |
 | BL-03 | Investigate flaky Jest suites seen once (parallel-worker session failures). | P3 | NOT STARTED | S | — | Root-cause and stabilize `dashboardSession.test.js`, `adminSafety.test.js`, and `dashboardRecords.test.js` under parallel Jest workers. | Seen once during S2-04 follow-up; passed cleanly on immediate re-run. |
 | BL-04 | Clarify `"Likely duplicates found"` label on Overview. | P3 | NOT STARTED | S | — | Copy or filter adjustment on `web/src/features/home/Overview.tsx` / `GET /v1/dashboard/summary`. | Currently counts every flagged pair in `conflict_queue`, including pairs later kept separate (`rejected`). Decide whether to rename the label or exclude rejected pairs. |
+| BL-05 | Prevent empty import batch on full CSV replay and show `"All rows were already imported."` | P2 | NOT STARTED | S | — | Guard in `src/modules/customerImport.js` + banner in `web/src/features/imports/ImportNew.tsx`. | Re-uploading an already-imported CSV does not create a 0-row `import_batch` and displays `"All rows were already imported."` (Found in S3-05, Nov 28, 2026). |
+
+### Deferred (post–Sprint 3)
+
+- **Allow re-importing a file after its earlier import is hidden** (`DEFERRED`) — `data_removed_at` hides fans but keeps `import_row.row_key` rows intact.
+- **Sprint 3 audit items (`DEFERRED`, not needed for Sprint 4 buyer demos):** password reset (single-operator demo), integration key minting on hosted (dashboard-only demo), login-specific rate limit (100 req/min limiter covers demo), CSRF `Origin`/`Referer` check (`SameSite=Lax` + exact `CORS_ORIGIN` in place), and `schema_migrations` table (hosted schema verified at `001`–`023`, no Sprint 4 migrations planned).
 
 ### Held
 
@@ -131,11 +137,19 @@ Nothing is held on a decision now (unchanged at the Sprint 1.5 closeout). S2-06 
 
 Not reported: the status of held-review Decision 3 and of Q2 to Q6. They are defined outside the repo. No Sprint 2 task above is written to depend on them. Systems Architect should confirm that none of them changes S2-06a or S2-06b.
 
-## Sprint 3 — gate only
+## Sprint 3 — hosted demo — COMPLETED Nov 28, 2026 (pending Aaron's approval to proceed to Sprint 4)
 
-Sprint 3 (hosted demo) is not planned on this board. One gate is recorded.
+Gate: `migration_022` (AUTH-02, PR #18) merged — **MET**. Hosted database updates completed (Nov 27–28, 2026): `migration_021` and `migration_022` applied; `import_batch.data_removed_at` added by hand (`migration_020` not run); `conflict_queue.confidence_score` made nullable by hand (`migration_023`); `UPDATE` on `import_batch` granted to `golden_record_app` by hand.
 
-Gate: `migration_022` (AUTH-02, PR #18) is merged. Met. Hosted database updates completed (Nov 27–28, 2026): `migration_021` and `migration_022` applied; `import_batch.data_removed_at` added by hand (`migration_020` was NOT run because it would drop newer audit event types); `conflict_queue.confidence_score` made nullable by hand (matches `migration_023.sql`); `UPDATE` on `import_batch` granted to `golden_record_app` by hand. **Hosted RLS check: COMPLETED (Nov 28, 2026)** on a temporary Neon branch (`rls-check`, deleted afterward) — all 16 tenant tables have RLS enabled and forced, `golden_record_app` has no `BYPASSRLS`, cross-org reads returned `0` rows (`fan`, `import_batch`, `conflict_queue`, `audit_log`), and unset org errored with `"invalid input syntax for type uuid"`. **S3-04 (Express JSON error handler): COMPLETED (Nov 28, 2026)** — global 4-arg error handler added as final `app.use` in `index.js` returning clean `{ "error": "internal_error" }` JSON with no stack trace or customer data logged, covered by `tests/routes/errorHandler.test.js`. Dashboard sign-in and Overview/Reviews verified on `golden-record.onrender.com`. Still open: advisory-lock call sites check, D-025 confirmation, repo visibility (`private: false`), held-review Decision 3, and live browser check of reviewer email + integration key (automated tests landed in PR #21). `PROJECT-PLAN.md` still says "apply migrations `001`–`020`". That is out of date. `main` has `001`–`023`.
+| ID | Description | Priority | Status | Size | Evidence / Acceptance |
+|---|---|---|---|---|---|
+| S3-01 | Hosted schema and grants check + hand-applied `UPDATE` grant on `import_batch`. | P0 | COMPLETED Nov 28, 2026 | S | Reported verified on Neon; `GRANT UPDATE ON import_batch TO golden_record_app` applied by hand; recorded in `docs/engineering/hosted-database-contract.md` and `tests/routes/tenantIsolation.test.js` (PR #27, `88fe6f2`). |
+| S3-02 | Hosted RLS verification on a temporary Neon branch (`rls-check`). | P0 | COMPLETED Nov 28, 2026 | S | Verified on temporary Neon branch `rls-check` (deleted afterward): all 16 tenant tables RLS enabled & forced, `golden_record_app` has no `BYPASSRLS`, cross-org reads saw `0` rows (`fan`, `import_batch`, `conflict_queue`, `audit_log`), unset org errored `"invalid input syntax for type uuid"`; recorded in PR #27 (`88fe6f2`). |
+| S3-03 | Add `healthCheckPath: /health` to `render.yaml` and confirm in Render settings. | P0 | COMPLETED Nov 28, 2026 | S | `GET /health` confirmed unauthenticated 200 without tenant queries; `healthCheckPath: /health` added in PR #27 (`88fe6f2`) and confirmed in Render settings. |
+| S3-04 | Global Express JSON error handler (`index.js`) with Jest coverage. | P0 | COMPLETED Nov 28, 2026 | S | Final 4-arg `app.use(errorHandler)` returns `{ "error": "internal_error" }` (500 or `< 500` status) without stack traces or request-body logging; covered by `tests/routes/errorHandler.test.js` (PR #28, `88de9f3`). |
+| S3-05 | Hosted end-to-end demo check on 200-record synthetic dataset. | P0 | COMPLETED Nov 28, 2026 | M | Nov 14 200-record synthetic dataset is loaded on hosted; Aaron confirmed Overview, Imported records, Review queue, and Exports all show data. Re-upload replay bug logged as `BL-05` (P2). |
+
+Still open (non-blocking for Sprint 4): advisory-lock call sites check (all 3 call sites use `operator_org_${orgId}`, confirmed in Sprint 3 audit), D-025 confirmation, repo visibility (`private: false`), held-review Decision 3, and live browser check of reviewer email + integration key (automated tests in PR #21). `PROJECT-PLAN.md` still says "apply migrations `001`–`020`" (`main` has `001`–`023`).
 
 ## Counts
 
@@ -143,4 +157,5 @@ Sprint 0: 7 tasks, 7 COMPLETED.
 Sprint 1: 7 tasks, 7 COMPLETED. Sprint status is COMPLETED as of Nov 18, 2026. The second report is `eval/reports/synthetic-200-report.md`. The four demo picks are in `docs/demo/demo-examples.md`.
 Sprint 1.5: 9 tasks. 7 COMPLETED in Sprint 1.5 (S1.5-01 to S1.5-06, S1.5-08); 2 carried to Sprint 2 and COMPLETED via PR #23 (S1.5-07, S1.5-09). Sprint status is COMPLETED as of Nov 27, 2026, closed by Aaron at 11:29 PM CT.
 Pulled forward (operator authorization): 3 tasks. 2 COMPLETED (AUTH-01, AUTH-02). 1 NOT STARTED (AUTH-03).
-Sprint 2: 8 tasks, 8 COMPLETED (S2-00 through S2-06b). None held. Sprint 2 closeout ready; recommend proceed to Sprint 3 pending Aaron's approval. Backlog: 4 items (BL-01 P2; BL-02, BL-03, BL-04 P3).
+Sprint 2: 8 tasks, 8 COMPLETED (S2-00 through S2-06b). COMPLETED Nov 28, 2026.
+Sprint 3: 5 tasks, 5 COMPLETED (S3-01 through S3-05). COMPLETED Nov 28, 2026; recommend **PROCEED to Sprint 4** pending Aaron's approval. Backlog: 5 items (`BL-01`, `BL-05` P2; `BL-02`, `BL-03`, `BL-04` P3).

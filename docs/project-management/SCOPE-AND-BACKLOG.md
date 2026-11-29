@@ -77,3 +77,17 @@ The open request is S0-06: Aaron accepts this corrected scope, or names what is 
   - `BL-02` (P3): Hide deactivated operators in the operator list UI.
   - `BL-03` (P3): Investigate flaky Jest suites seen once (parallel-worker session failures).
   - `BL-04` (P3): `"Likely duplicates found"` label on Overview counts every flagged pair, including kept-separate (`rejected`) ones.
+
+## Sprint 3 closeout update (Nov 28, 2026)
+
+- **Re-upload replay finding (S3-05):** Re-uploading the same CSV creates an empty `import_batch` with `0` rows and no message, because rows already imported for the org are silently skipped as replays (`uq_import_row_key` + `ON CONFLICT DO NOTHING` in `src/modules/customerImport.js`).
+- **Backlog addition:**
+  - `BL-05` (P2): Don't create an empty import when all rows are already imported, and show `"All rows were already imported."`
+- **Deferred addition:**
+  - **Allow re-importing a file after its earlier import is hidden** (`DEFERRED`) — requires scoping/clearing `import_row.row_key` on hidden batches (`data_removed_at IS NOT NULL`); not needed for Sprint 4 demos while the Nov 14 synthetic dataset is already loaded.
+- **Sprint 3 audit open items (triage for Sprint 4 demos):**
+  - **Password reset:** `DEFERRED` — single-operator hosted demo uses Aaron's account and CLI/DB recovery is sufficient for a buyer demo.
+  - **Integration key minting on hosted:** `DEFERRED` — Sprint 4 buyer demos run through the operator dashboard, not external API key provisioning.
+  - **Login-specific rate limit:** `DEFERRED` — the existing 100 req/min rate limiter covers the hosted demo org; dedicated lockout waits for customer onboarding.
+  - **CSRF Origin/Referer check:** `DEFERRED` — `SameSite=Lax` plus exact `CORS_ORIGIN` already protect the demo dashboard.
+  - **`schema_migrations` tracking table:** `DEFERRED` — hosted schema and grants are verified at `001`–`023` and no new schema migrations are planned for Sprint 4 demos.
