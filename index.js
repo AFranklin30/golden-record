@@ -167,6 +167,26 @@ app.use(protectedRouter);
 app.use(householdPublicRouter);
 app.use(householdProtectedRouter);
 
+function errorHandler(err, req, res, next) {
+  if (res.headersSent) {
+    return next(err);
+  }
+  const rawStatus = err && (err.status || err.statusCode);
+  const status = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus < 500
+    ? rawStatus
+    : 500;
+  logger.error('unhandled request error', {
+    method: req.method,
+    path:   req.path,
+    status,
+    error:  err && err.message ? err.message : String(err),
+  });
+  return res.status(status).json({ error: 'internal_error' });
+}
+
+app.use(errorHandler);
+app.errorHandler = errorHandler;
+
 const server = app.listen(PORT, () => {
   console.log(`golden-record listening on port ${PORT}`);
 });
