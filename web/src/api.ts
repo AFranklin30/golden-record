@@ -47,5 +47,11 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (type.includes('text/csv') || type.includes('text/plain')) {
     return (await response.text()) as T;
   }
+  if (
+    type.includes('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') ||
+    type.includes('application/octet-stream')
+  ) {
+    return (await response.blob()) as T;
+  }
   return response.json() as Promise<T>;
 }

@@ -35,6 +35,7 @@ const crypto  = require('crypto');
 const express = require('express');
 const request = require('supertest');
 const { parse } = require('csv-parse/sync');
+const ExcelJS = require('exceljs');
 
 const pool                    = require('../../src/db/pool');
 const orgAuthMiddleware       = require('../../src/middleware/orgAuthMiddleware');
@@ -522,6 +523,117 @@ describe('GET /v1/export/fans', () => {
     expect(header).not.toContain('signals_matched');
     expect(header).not.toContain('matched_with_fan_id');
     expect(header).not.toContain('review_status');
+  });
+
+  // ───────────────────────────────────────────────────────────────────────
+  // 16 — dashboard Excel (.xlsx) export preserves data and presentation
+  // ───────────────────────────────────────────────────────────────────────
+  test('16 — /v1/dashboard/exports/fans.xlsx returns a styled workbook preserving record values, merges, and review decisions', async () => {
+    const fanA = await insertFan(orgId); fanIds.push(fanA);
+    const fanB = await insertFan(orgId); fanIds.push(fanB);
+    await insertIdentifier(fanA, orgId, 'name', 'alice mercer');
+    await insertIdentifier(fanA, orgId, 'email', 'alice.mercer@example.com');
+    await insertIdentifier(fanA, orgId, 'dob', '1985-04-12');
+    await insertIdentifier(fanA, orgId, 'zip', '02108');
+    await insertIdentifier(fanB, orgId, 'name', 'ally mercer');
+    await insertIdentifier(fanB, orgId, 'email', 'ally.mercer@example.com');
+
+    const conflictId = crypto.randomUUID();
+    conflictIds.push(conflictId);
+    await pool.query(
+      `INSERT INTO conflict_queue
+         (id, fan_id_a, fan_id_b, org_id, confidence_score, signals_matched, status, created_at)
+       VALUES ($1, $2, $3, $4, 0.775, $5::jsonb, 'pending', NOW())`,
+      [
+        conflictId,
+        fanA,
+        fanB,
+        orgId,
+        JSON.stringify([{ signal: 'name_plus_dob', score: 0.775 }]),
+      ]
+    );
+
+    const opAgent = request.agent(app);
+    await opAgent.post('/v1/dashboard/session').send({ email: operatorEmail, password: operatorPassword });
+
+    const res = await opAgent
+      .get('/v1/dashboard/exports/fans.xlsx')
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks = [];
+        response.on('data', (chunk) => chunks.push(chunk));
+        response.on('end', () => callback(null, Buffer.concat(chunks)));
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    const isoDate = new Date().toISOString().slice(0, 10);
+    expect(res.headers['content-disposition']).toContain('attachment');
+    expect(res.headers['content-disposition']).toContain(`golden-record-fans-${isoDate}.xlsx`);
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(res.body);
+    const sheet = workbook.getWorksheet('Golden Records');
+    expect(sheet).toBeDefined();
+
+    const headers = sheet.getRow(1).values.slice(1);
+    expect(headers).toEqual([
+      'Name',
+      'Email',
+      'Date of Birth',
+      'ZIP Code',
+      'Review Status',
+      'Confidence Score',
+      'Matched Signals',
+      'Merged From ID',
+      'Matched With ID',
+      'Record ID',
+    ]);
+    expect(headers).not.toContain('Guardian Email');
+
+    // Frozen header, auto-filter, styled header, and alternating row colors
+    expect(sheet.views[0].state).toBe('frozen');
+    expect(sheet.views[0].ySplit).toBe(1);
+    expect(sheet.autoFilter).toBeDefined();
+    expect(sheet.getRow(1).getCell(1).font.bold).toBe(true);
+    expect(sheet.getRow(2).getCell(1).fill.fgColor.argb).not.toBe(
+      sheet.getRow(3).getCell(1).fill.fgColor.argb
+    );
+
+    // Find fanA row and verify preserved values
+    let aliceRow = null;
+    sheet.eachRow((row, rowNumber) => {
+      if (rowNumber === 1) return;
+      if (row.getCell(10).value === fanA) {
+        aliceRow = row;
+      }
+    });
+    expect(aliceRow).not.toBeNull();
+    expect(aliceRow.getCell(1).value).toBe('alice mercer');
+    expect(aliceRow.getCell(2).value).toBe('alice.mercer@example.com');
+    expect(aliceRow.getCell(3).value).toBe('1985-04-12');
+    expect(aliceRow.getCell(4).value).toBe('02108');
+    expect(aliceRow.getCell(5).value).toBe('pending');
+    expect(aliceRow.getCell(6).value).toBe(0.775);
+    expect(aliceRow.getCell(7).value).toBe('name_plus_dob');
+    expect(aliceRow.getCell(9).value).toBe(fanB);
+
+    // Verify export_run audit row recorded
+    const runRow = await pool.query(
+      `SELECT status, row_count, requested_by
+       FROM export_run WHERE org_id = $1 ORDER BY started_at DESC LIMIT 1`,
+      [orgId]
+    );
+    expect(runRow.rows[0].status).toBe('success');
+    expect(runRow.rows[0].row_count).toBe(sheet.rowCount - 1);
+    expect(runRow.rows[0].requested_by).toBe(operatorEmail);
+  });
+
+  test('17 — /v1/dashboard/exports/fans.xlsx requires an authenticated dashboard session', async () => {
+    const res = await request(app).get('/v1/dashboard/exports/fans.xlsx');
+    expect(res.status).toBe(401);
   });
 
 });

@@ -5,32 +5,49 @@ import { Banner, Button, PageHeader } from '../../components/ui';
 
 type ImportSummary = { id: string; filename: string | null; created_at: string; row_count: number };
 
+type ExportFormat = 'xlsx' | 'csv';
+
 export function Exports() {
   const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
+  const [pendingFormat, setPendingFormat] = useState<ExportFormat | null>(null);
+  const [lastFormat, setLastFormat] = useState<ExportFormat>('xlsx');
   const history = useQuery({
     queryKey: ['imports'],
     queryFn: () => api<{ imports: ImportSummary[] }>('/v1/dashboard/imports'),
   });
 
-  async function download() {
+  async function download(format: ExportFormat) {
     setError('');
-    setPending(true);
+    setPendingFormat(format);
+    setLastFormat(format);
     try {
-      const csv = await api<string>('/v1/dashboard/exports/fans');
-      const blob = new Blob([csv], { type: 'text/csv' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'fans.csv';
-      link.click();
-      URL.revokeObjectURL(url);
+      const isoDate = new Date().toISOString().slice(0, 10);
+      if (format === 'xlsx') {
+        const blob = await api<Blob>('/v1/dashboard/exports/fans.xlsx');
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `golden-record-fans-${isoDate}.xlsx`;
+        link.click();
+        URL.revokeObjectURL(url);
+      } else {
+        const csv = await api<string>('/v1/dashboard/exports/fans');
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'fans.csv';
+        link.click();
+        URL.revokeObjectURL(url);
+      }
     } catch {
       setError('The server may be waking up. Please try again in a moment.');
     } finally {
-      setPending(false);
+      setPendingFormat(null);
     }
   }
+
+  const pending = pendingFormat !== null;
 
   return (
     <div className="stack">
@@ -38,11 +55,18 @@ export function Exports() {
         title="Exports"
         lede="This file is the current live people in the organization. Merged-away records are not their own rows."
       />
-      <Button type="button" disabled={pending} onClick={download}>{pending ? 'Preparing export' : 'Download CSV'}</Button>
+      <div className="row">
+        <Button type="button" disabled={pending} onClick={() => download('xlsx')}>
+          {pendingFormat === 'xlsx' ? 'Preparing export' : 'Download Excel (.xlsx)'}
+        </Button>
+        <Button type="button" secondary disabled={pending} onClick={() => download('csv')}>
+          {pendingFormat === 'csv' ? 'Preparing export' : 'Download CSV'}
+        </Button>
+      </div>
       {error ? (
         <Banner kind="empty">
           {error}{' '}
-          <button type="button" disabled={pending} onClick={download}>Try again</button>
+          <button type="button" disabled={pending} onClick={() => download(lastFormat)}>Try again</button>
         </Banner>
       ) : null}
       <h2>Import history</h2>
