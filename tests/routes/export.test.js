@@ -748,6 +748,17 @@ describe('GET /v1/export/fans', () => {
       [orgId]
     );
     expect(runRow.rows[0].row_count).toBe(recordIds.length);
+
+    // CSV export also emits strictly one row per live Record ID (no 16x join multiplication)
+    const csvRes = await opAgent.get('/v1/dashboard/exports/fans');
+    expect(csvRes.status).toBe(200);
+    const csvRows = parseCsv(csvRes.text);
+    expect(csvRows).toHaveLength(liveCountRes.rows[0].count);
+    expect(new Set(csvRows.map(r => r.fan_id)).size).toBe(csvRows.length);
+    const csvSurvivor = csvRows.find(r => r.fan_id === survivor);
+    expect(csvSurvivor).toBeDefined();
+    expect(csvSurvivor.email).toContain('theo.jordan.1@example.com');
+    expect(csvSurvivor.email).toContain('theo.jordan.2@example.com');
   });
 
 });

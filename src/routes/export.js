@@ -44,15 +44,32 @@ const DASHBOARD_CSV_HEADER = [
   'review_status'
 ];
 
-// Same 6-way LEFT JOIN shape as resolverEngine.js's candidate projection, but:
+// Pre-aggregates identifier_link per (fan_id, identifier_type) before joining to
+// fan so that merged fans holding multiple identifier_link rows of the same
+// type never produce a Cartesian product (e.g. 2 emails x 2 names x 2 dobs x
+// 2 zips = 16 rows). Distinct values are joined with '; ' most-recently-seen
+// first, guaranteeing strictly one row per live fan.id (Record ID).
 //   - scoped to the whole org, no fan_id filter, no LIMIT (full snapshot, every call)
 //   - WHERE f.deleted_at IS NULL (merged-away fans never appear as their own row)
-//   - f.id/created_at/updated_at instead of f.id/org_id (resolverEngine doesn't
-//     need timestamps; this export does)
 // NOTE (scale): synchronous by design at current volume, well under Cloud Run's
 // 300s default timeout. Streaming or pagination would be needed around millions
 // of rows. That is not built here.
 const FAN_PROJECTION_QUERY = `
+  WITH aggregated_identifiers AS (
+    SELECT
+      fan_id,
+      identifier_type,
+      string_agg(identifier_value, '; ' ORDER BY last_seen_at DESC, identifier_value ASC) AS identifier_value,
+      MAX(last_seen_at) AS last_seen_at
+    FROM (
+      SELECT fan_id, identifier_type, identifier_value, MAX(last_seen_at) AS last_seen_at
+      FROM identifier_link
+      WHERE org_id = $1
+        AND identifier_type IN ('email', 'name', 'dob', 'zip', 'device_id', 'guardian_email')
+      GROUP BY fan_id, identifier_type, identifier_value
+    ) deduped
+    GROUP BY fan_id, identifier_type
+  )
   SELECT f.id, f.created_at, f.updated_at,
          il_email.identifier_value    AS email,
          il_email.last_seen_at        AS email_last_seen_at,
@@ -67,30 +84,24 @@ const FAN_PROJECTION_QUERY = `
          il_gemail.identifier_value   AS guardian_email,
          il_gemail.last_seen_at       AS guardian_email_last_seen_at
   FROM fan f
-  LEFT JOIN identifier_link il_email
+  LEFT JOIN aggregated_identifiers il_email
     ON il_email.fan_id = f.id
     AND il_email.identifier_type = 'email'
-    AND il_email.org_id = $1
-  LEFT JOIN identifier_link il_name
+  LEFT JOIN aggregated_identifiers il_name
     ON il_name.fan_id = f.id
     AND il_name.identifier_type = 'name'
-    AND il_name.org_id = $1
-  LEFT JOIN identifier_link il_dob
+  LEFT JOIN aggregated_identifiers il_dob
     ON il_dob.fan_id = f.id
     AND il_dob.identifier_type = 'dob'
-    AND il_dob.org_id = $1
-  LEFT JOIN identifier_link il_zip
+  LEFT JOIN aggregated_identifiers il_zip
     ON il_zip.fan_id = f.id
     AND il_zip.identifier_type = 'zip'
-    AND il_zip.org_id = $1
-  LEFT JOIN identifier_link il_device
+  LEFT JOIN aggregated_identifiers il_device
     ON il_device.fan_id = f.id
     AND il_device.identifier_type = 'device_id'
-    AND il_device.org_id = $1
-  LEFT JOIN identifier_link il_gemail
+  LEFT JOIN aggregated_identifiers il_gemail
     ON il_gemail.fan_id = f.id
     AND il_gemail.identifier_type = 'guardian_email'
-    AND il_gemail.org_id = $1
   WHERE f.org_id = $1
     AND f.deleted_at IS NULL
 `;
