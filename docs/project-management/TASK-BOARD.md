@@ -151,6 +151,12 @@ Gate: `migration_022` (AUTH-02, PR #18) merged — **MET**. Hosted database upda
 
 Still open (non-blocking for Sprint 4): advisory-lock call sites check (all 3 call sites use `operator_org_${orgId}`, confirmed in Sprint 3 audit), D-025 confirmation, repo visibility (`private: false`), held-review Decision 3, and live browser check of reviewer email + integration key (automated tests in PR #21). `PROJECT-PLAN.md` still says "apply migrations `001`–`020`" (`main` has `001`–`023`).
 
+## Sprint 4 — demo readiness
+
+| ID | Description | Priority | Status | Size | Evidence / Acceptance |
+|---|---|---|---|---|---|
+| S4-02 | Demo UI polish (7 display-only frontend fixes: deduplicated merged field values, single post-action status banner, hide empty post-merge New record column, plain-language review header with confidence in words, consistent plain status labels, friendly Exports wake-up/retry banner, and "View completed" opening merged/kept separate/merge undone together). | P1 | COMPLETED Nov 30, 2026 | S | PR #30 (`s4-02-demo-ui-polish`, open against `main`). Vitest: 12 files, 47 passed. Jest (`--runInBand`): 47 suites, 753 passed, 1 skipped (754 total). No engine, API shape, or schema changes. |
+
 ## Counts
 
 Sprint 0: 7 tasks, 7 COMPLETED.
@@ -159,3 +165,4 @@ Sprint 1.5: 9 tasks. 7 COMPLETED in Sprint 1.5 (S1.5-01 to S1.5-06, S1.5-08); 2 
 Pulled forward (operator authorization): 3 tasks. 2 COMPLETED (AUTH-01, AUTH-02). 1 NOT STARTED (AUTH-03).
 Sprint 2: 8 tasks, 8 COMPLETED (S2-00 through S2-06b). COMPLETED Nov 28, 2026.
 Sprint 3: 5 tasks, 5 COMPLETED (S3-01 through S3-05). COMPLETED Nov 28, 2026; recommend **PROCEED to Sprint 4** pending Aaron's approval. Backlog: 5 items (`BL-01`, `BL-05` P2; `BL-02`, `BL-03`, `BL-04` P3).
+Sprint 4: S4-02 COMPLETED Nov 30, 2026 (PR #30 open against `main`).
