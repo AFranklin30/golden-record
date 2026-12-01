@@ -1,18 +1,20 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api';
 import { Badge, Banner, Button, PageHeader } from '../../components/ui';
-import { formatScore, personLabel, reviewMatches, type Person } from './reviewFields';
+import { formatScore, personLabel, reviewMatches, reviewStatusLabel, type Person } from './reviewFields';
 
 const REVIEW_VIEWS = [
   { id: 'pending', label: 'Pending', empty: 'No reviews are waiting.' },
-  { id: 'confirmed', label: 'Confirmed', empty: 'No confirmed reviews.' },
-  { id: 'rejected', label: 'Rejected', empty: 'No rejected reviews.' },
-  { id: 'unmerged', label: 'Unmerged', empty: 'No reversed merges.' },
+  { id: 'completed', label: 'Completed', empty: 'No completed reviews.' },
+  { id: 'confirmed', label: 'Merged', empty: 'No merged reviews.' },
+  { id: 'rejected', label: 'Kept separate', empty: 'No reviews kept separate.' },
+  { id: 'unmerged', label: 'Merge undone', empty: 'No undone merges.' },
 ] as const;
 
-type ReviewStatus = (typeof REVIEW_VIEWS)[number]['id'];
+type ReviewViewId = (typeof REVIEW_VIEWS)[number]['id'];
+type ReviewStatus = 'pending' | 'confirmed' | 'rejected' | 'unmerged';
 
 type Review = {
   conflict_id: string;
@@ -31,22 +33,60 @@ const STATUS_BADGE = {
   unmerged: 'warn',
 } as const;
 
+function parseViewId(raw: string | null): ReviewViewId {
+  if (raw && REVIEW_VIEWS.some((item) => item.id === raw)) {
+    return raw as ReviewViewId;
+  }
+  return 'pending';
+}
+
 function peopleText(review: Review): string {
   return [personLabel(review.person_a), review.person_a.email?.join(' '), personLabel(review.person_b), review.person_b.email?.join(' ')].filter(Boolean).join(' ');
 }
 
+function reviewSortTime(review: Review): number {
+  const ts = review.reviewed_at || review.created_at;
+  if (!ts) return 0;
+  const parsed = Date.parse(ts);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
 export function ReviewList() {
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState<ReviewStatus>('pending');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const status = parseViewId(searchParams.get('status'));
   const view = REVIEW_VIEWS.find((item) => item.id === status) || REVIEW_VIEWS[0];
   const list = useQuery({
     queryKey: ['reviews', status],
-    queryFn: () => api<{ reviews: Review[] }>(`/v1/dashboard/reviews?status=${status}`),
+    queryFn: async () => {
+      if (status === 'completed') {
+        const [confirmed, rejected, unmerged] = await Promise.all([
+          api<{ reviews: Review[] }>('/v1/dashboard/reviews?status=confirmed'),
+          api<{ reviews: Review[] }>('/v1/dashboard/reviews?status=rejected'),
+          api<{ reviews: Review[] }>('/v1/dashboard/reviews?status=unmerged'),
+        ]);
+        const merged = [
+          ...(confirmed.reviews || []),
+          ...(rejected.reviews || []),
+          ...(unmerged.reviews || []),
+        ].sort((a, b) => reviewSortTime(b) - reviewSortTime(a));
+        return { reviews: merged };
+      }
+      return api<{ reviews: Review[] }>(`/v1/dashboard/reviews?status=${status}`);
+    },
   });
   const reviews = useMemo(
     () => (list.data?.reviews || []).filter((review) => reviewMatches(peopleText(review), query)),
     [list.data, query],
   );
+
+  function selectStatus(next: ReviewViewId) {
+    if (next === 'pending') {
+      setSearchParams({});
+    } else {
+      setSearchParams({ status: next });
+    }
+  }
 
   if (list.isLoading) return <p>Loading reviews.</p>;
   if (list.isError || !list.data) return <Banner kind="error">Reviews could not be loaded. <button type="button" onClick={() => list.refetch()}>Try again</button></Banner>;
@@ -64,7 +104,7 @@ export function ReviewList() {
             type="button"
             secondary={item.id !== status}
             aria-pressed={item.id === status}
-            onClick={() => setStatus(item.id)}
+            onClick={() => selectStatus(item.id)}
           >
             {item.label}
           </Button>
@@ -92,7 +132,7 @@ export function ReviewList() {
                     <div className="person-name">{personLabel(review.person_b)}</div>
                     <div className="person-meta">{review.person_b.email?.[0] || 'No email'}</div>
                   </td>
-                  <td><Badge kind={STATUS_BADGE[review.status]}>{REVIEW_VIEWS.find((item) => item.id === review.status)?.label || review.status}</Badge></td>
+                  <td><Badge kind={STATUS_BADGE[review.status]}>{reviewStatusLabel(review.status)}</Badge></td>
                   <td>{formatScore(review.confidence_score)}</td>
                   <td>{review.created_at ? new Date(review.created_at).toLocaleString() : ''}</td>
                   <td><Link to={`/reviews/${review.conflict_id}`}>Open</Link></td>
