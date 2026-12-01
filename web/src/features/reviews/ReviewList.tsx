@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api';
 import { Badge, Banner, Button, PageHeader } from '../../components/ui';
-import { formatScore, personLabel, reviewMatches, reviewStatusLabel, type Person } from './reviewFields';
+import { confidenceLabel, personLabel, reviewMatches, reviewStatusLabel, type Person } from './reviewFields';
 
 const REVIEW_VIEWS = [
   { id: 'pending', label: 'Pending', empty: 'No reviews are waiting.' },
@@ -95,7 +95,7 @@ export function ReviewList() {
     <div className="stack">
       <PageHeader
         title="Review queue"
-        lede="These pairs may be the same person. The score comes from the server. Nothing merges until you confirm."
+        lede="These pairs may be the same person. Nothing merges until you confirm."
       />
       <div className="row" role="group" aria-label="Review status">
         {REVIEW_VIEWS.map((item) => (
@@ -121,7 +121,7 @@ export function ReviewList() {
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>People</th><th>Status</th><th>Server score</th><th>Opened</th><th>Action</th></tr>
+              <tr><th>People</th><th>Status</th><th>Confidence</th><th>Opened</th><th>Action</th></tr>
             </thead>
             <tbody>
               {reviews.map((review) => (
@@ -133,7 +133,7 @@ export function ReviewList() {
                     <div className="person-meta">{review.person_b.email?.[0] || 'No email'}</div>
                   </td>
                   <td><Badge kind={STATUS_BADGE[review.status]}>{reviewStatusLabel(review.status)}</Badge></td>
-                  <td>{formatScore(review.confidence_score)}</td>
+                  <td>{confidenceLabel(review.confidence_score)}</td>
                   <td>{review.created_at ? new Date(review.created_at).toLocaleString() : ''}</td>
                   <td><Link to={`/reviews/${review.conflict_id}`}>Open</Link></td>
                 </tr>
