@@ -18,6 +18,10 @@
 const crypto  = require('crypto');
 const express = require('express');
 const { stringify } = require('csv-stringify/sync');
+const {
+  XLSX_CONTENT_TYPE,
+  buildFanExportXlsxBuffer,
+} = require('../modules/exportWorkbook');
 
 const router = express.Router();
 const logger = require('../lib/logger');
@@ -218,6 +222,40 @@ router.get('/v1/export/fans', async (req, res) => {
       }
     }
 
+    const format = req.exportFormat === 'xlsx' ? 'xlsx' : 'csv';
+    const isoDate = new Date().toISOString().slice(0, 10);
+
+    if (format === 'xlsx') {
+      const records = fanResult.rows.map((row) => {
+        const conflict = includeReviewColumns ? conflictByFanId.get(row.id) : null;
+        return {
+          fan_id: row.id,
+          name: row.name,
+          email: row.email,
+          dob: row.dob,
+          zip: row.zip,
+          guardian_email: row.guardian_email,
+          merged_from: mergedFromByFanId.get(row.id),
+          confidence_score: conflict && conflict.confidence_score,
+          signals_matched: conflict && conflict.signals_matched,
+          matched_with_fan_id: conflict && conflict.matched_with_fan_id,
+          review_status: conflict && conflict.review_status,
+        };
+      });
+
+      const xlsxBuffer = await buildFanExportXlsxBuffer(records, { includeReviewColumns });
+
+      await req.db.query(
+        `UPDATE export_run SET status = 'success', row_count = $1, completed_at = NOW()
+         WHERE id = $2`,
+        [records.length, export_run_id]
+      );
+
+      res.set('Content-Type', XLSX_CONTENT_TYPE);
+      res.set('Content-Disposition', `attachment; filename="golden-record-fans-${isoDate}.xlsx"`);
+      return res.status(200).send(xlsxBuffer);
+    }
+
     const dataRows = fanResult.rows.map(row => {
       const base = [
         toCsvValue(row.id),
@@ -258,7 +296,6 @@ router.get('/v1/export/fans', async (req, res) => {
     );
 
     // RETURN
-    const isoDate = new Date().toISOString().slice(0, 10);
     res.set('Content-Type', 'text/csv');
     res.set('Content-Disposition', `attachment; filename="golden-record-fans-${isoDate}.csv"`);
     return res.status(200).send(csv);

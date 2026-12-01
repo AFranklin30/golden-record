@@ -823,4 +823,10 @@ router.get('/v1/dashboard/exports/fans', (req, res) => {
   dispatch(exportRouter, req, res, '/v1/export/fans');
 });
 
+router.get('/v1/dashboard/exports/fans.xlsx', (req, res) => {
+  req.includeReviewColumns = true;
+  req.exportFormat = 'xlsx';
+  dispatch(exportRouter, req, res, '/v1/export/fans');
+});
+
 module.exports = router;
