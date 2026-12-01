@@ -35,11 +35,11 @@ function review(id: string, status: string, left: string, right: string) {
   };
 }
 
-function renderQueue() {
+function renderQueue(initialEntry = '/reviews') {
   const client = createQueryClient();
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/reviews']}>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
           <Route path="/reviews" element={<ReviewList />} />
           <Route path="/reviews/:id" element={<ReviewDetail />} />
@@ -83,9 +83,9 @@ describe('review queue', () => {
     expect((await screen.findAllByText('Jane Doe')).length).toBeGreaterThan(0);
     expect(screen.queryByText('Ada Lovelace')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Merged' }));
     expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
-    expect(screen.getAllByText('Confirmed').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Merged').length).toBeGreaterThan(0);
     expect(screen.queryByText('Jane Doe')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('link', { name: 'Open' }));
@@ -93,8 +93,34 @@ describe('review queue', () => {
     expect(screen.getByRole('button', { name: 'Undo merge' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('link', { name: 'Back to the queue' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Rejected' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Kept separate' }));
     expect(await screen.findByText('Grace Hopper')).toBeInTheDocument();
+  });
+
+  test('opening /reviews?status=completed loads merged, kept separate, and merge undone together', async () => {
+    const unmergedId = '33333333-3333-4333-8333-333333333333';
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+      const url = String(path);
+      if (url.includes('status=confirmed')) {
+        return json(200, { reviews: [review(confirmedId, 'confirmed', 'Ada Lovelace', 'A Lovelace')] });
+      }
+      if (url.includes('status=rejected')) {
+        return json(200, { reviews: [review(pendingId, 'rejected', 'Grace Hopper', 'G Hopper')] });
+      }
+      if (url.includes('status=unmerged')) {
+        return json(200, { reviews: [review(unmergedId, 'unmerged', 'Alan Turing', 'A Turing')] });
+      }
+      return json(200, { reviews: [] });
+    }));
+
+    renderQueue('/reviews?status=completed');
+    expect(await screen.findByRole('button', { name: 'Completed', pressed: true })).toBeInTheDocument();
+    expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.getByText('Grace Hopper')).toBeInTheDocument();
+    expect(screen.getByText('Alan Turing')).toBeInTheDocument();
+    expect(screen.getAllByText('Merged').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Kept separate').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Merge undone').length).toBeGreaterThan(0);
   });
 });
 
@@ -125,11 +151,14 @@ describe('review decision', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm same person' }));
     expect(screen.getByRole('heading', { name: 'Merge these records?' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
-    expect((await screen.findAllByText('These records were merged.')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('These records were merged.')).toBeInTheDocument();
+    expect(screen.getAllByText('These records were merged.')).toHaveLength(1);
+    expect(screen.queryByRole('columnheader', { name: 'New record' })).not.toBeInTheDocument();
+    expect(screen.getByText('Merged into the existing record.')).toBeInTheDocument();
     expect(calls).toEqual(['confirm']);
   });
 
-  test('undo merge asks first, then shows the reversed status', async () => {
+  test('undo merge asks first, then shows the reversed status once', async () => {
     let current = review(confirmedId, 'confirmed', 'Ada Lovelace', 'A Lovelace');
     vi.stubGlobal('fetch', vi.fn(async (_path: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
@@ -148,7 +177,8 @@ describe('review decision', () => {
     const confirmUndo = screen.getAllByRole('button', { name: 'Undo merge' }).at(-1);
     if (!confirmUndo) throw new Error('missing confirm button');
     fireEvent.click(confirmUndo);
-    expect((await screen.findAllByText('A previous merge was reversed. These records are separate again.')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('A previous merge was reversed. These records are separate again.')).toBeInTheDocument();
+    expect(screen.getAllByText('A previous merge was reversed. These records are separate again.')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Undo merge' })).not.toBeInTheDocument();
   });
 
@@ -204,9 +234,29 @@ describe('review decision', () => {
       confidence_score: null,
     })));
     renderReview(pendingId);
-    expect(await screen.findByText(/Score: Not scored\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Possible match \(Not scored\)/)).toBeInTheDocument();
     expect(screen.queryByText(/score of null/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/score of 0/i)).not.toBeInTheDocument();
+  });
+
+  test('review detail deduplicates repeated field values and shows plain-language header without raw score', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, {
+      conflict_id: pendingId,
+      status: 'pending',
+      confidence_score: '0.300',
+      signals_matched: [{ signal: 'name_plus_dob' }],
+      reviewed_at: null,
+      person_a: { name: ['lily walsh', 'lily walsh'], email: ['lily.1@example.com'], dob: ['1974-11-14'], zip: ['60601'], phone: [] },
+      person_b: { name: ['lily walsh'], email: ['lily.2@example.com'], dob: ['1974-11-14'], zip: ['55401'], phone: [] },
+    })));
+    renderReview(pendingId);
+    expect(await screen.findByText(
+      'Possible match (Low confidence): same name and birthday, but different email and ZIP. A person should decide.',
+    )).toBeInTheDocument();
+    expect(screen.queryByText(/0\.300/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Signals the server recorded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('lily walsh, lily walsh')).not.toBeInTheDocument();
+    expect(screen.getAllByText('lily walsh')).toHaveLength(2);
   });
 
   test('multi-candidate review renders all candidates and sends candidate_fan_id on confirm', async () => {

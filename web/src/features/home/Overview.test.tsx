@@ -58,7 +58,11 @@ describe('overview summary counts', () => {
 
     const completedHeading = screen.getByRole('heading', { name: 'Reviews completed' });
     expect(within(completedHeading.closest('section')!).getByText('11')).toBeInTheDocument();
-    expect(within(completedHeading.closest('section')!).getByText('Confirmed or kept separate')).toBeInTheDocument();
+    expect(within(completedHeading.closest('section')!).getByText('Merged or kept separate')).toBeInTheDocument();
+    expect(within(completedHeading.closest('section')!).getByRole('link', { name: 'View completed' })).toHaveAttribute(
+      'href',
+      '/reviews?status=completed',
+    );
   });
 
   test('shows an error banner when summary counts fail to load', async () => {

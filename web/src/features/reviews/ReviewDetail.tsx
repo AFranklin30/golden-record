@@ -10,6 +10,7 @@ import {
   fieldText,
   formatScore,
   personLabel,
+  reviewSummaryLine,
   signalLabels,
   type Person,
 } from './reviewFields';
@@ -109,14 +110,19 @@ export function ReviewDetail() {
   if (review.isError || !review.data) return <Banner kind="error">This review could not be loaded.</Banner>;
 
   const data = review.data;
-  const scoreText = formatScore(data.confidence_score);
-  const lede = scoreText === 'Not scored'
-    ? 'Score: Not scored. This screen does not calculate a new one.'
-    : `The server recorded a score of ${scoreText}. This screen does not calculate a new one.`;
-  const signals = signalLabels(data.signals_matched);
+  const isMerged = data.status === 'confirmed';
+  const lede = reviewSummaryLine({
+    score: data.confidence_score,
+    signalsMatched: data.signals_matched,
+    personA: data.person_a,
+    personB: data.person_b,
+    status: data.status,
+    hasCandidates: Boolean(candidates),
+  });
   const selectedCandidate = candidates
     ? candidates.find((c) => c.fan_id === selectedCandidateId) || null
     : null;
+  const statusBanner = CLOSED_COPY[data.status] || message;
 
   return (
     <div className="stack">
@@ -127,21 +133,25 @@ export function ReviewDetail() {
         <div className="stack">
           <section className="panel stack">
             <h2>New record</h2>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>Field</th><th>Value</th></tr>
-                </thead>
-                <tbody>
-                  {COMPARE_FIELDS.map((field) => (
-                    <tr key={field.key}>
-                      <td>{field.label}</td>
-                      <td>{fieldText(data.person_b, field.key) || 'Not stored'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            {isMerged ? (
+              <p>Merged into the existing record.</p>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Field</th><th>Value</th></tr>
+                  </thead>
+                  <tbody>
+                    {COMPARE_FIELDS.map((field) => (
+                      <tr key={field.key}>
+                        <td>{field.label}</td>
+                        <td>{fieldText(data.person_b, field.key) || 'Not stored'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
 
           <section className="stack">
@@ -203,13 +213,25 @@ export function ReviewDetail() {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Field</th><th>Existing record</th><th>New record</th><th></th></tr>
+                {isMerged ? (
+                  <tr><th>Field</th><th>Existing record</th></tr>
+                ) : (
+                  <tr><th>Field</th><th>Existing record</th><th>New record</th><th></th></tr>
+                )}
               </thead>
               <tbody>
                 {COMPARE_FIELDS.map((field) => {
                   const left = fieldText(data.person_a, field.key);
                   const right = fieldText(data.person_b, field.key);
                   const state = fieldState(left, right);
+                  if (isMerged) {
+                    return (
+                      <tr key={field.key}>
+                        <td>{field.label}</td>
+                        <td>{left || 'Not stored'}</td>
+                      </tr>
+                    );
+                  }
                   return (
                     <tr key={field.key} className={state === 'differ' ? 'differ' : undefined}>
                       <td>{field.label}</td>
@@ -225,9 +247,7 @@ export function ReviewDetail() {
               </tbody>
             </table>
           </div>
-          {signals.length > 0 ? (
-            <p>Signals the server recorded: {signals.join(', ')}.</p>
-          ) : null}
+          {isMerged ? <p className="lede">Merged into the existing record.</p> : null}
         </>
       )}
 
@@ -249,17 +269,12 @@ export function ReviewDetail() {
           <Button type="button" secondary disabled={pending} onClick={() => decide('reject')}>Keep separate</Button>
         </div>
       ) : null}
+      {statusBanner ? <Banner kind="ok">{statusBanner}</Banner> : null}
       {data.status === 'confirmed' ? (
-        <div className="stack">
-          <Banner kind="ok">{CLOSED_COPY.confirmed}</Banner>
-          <div className="row">
-            <Button type="button" secondary disabled={pending} onClick={() => setDialog('unmerge')}>Undo merge</Button>
-          </div>
+        <div className="row">
+          <Button type="button" secondary disabled={pending} onClick={() => setDialog('unmerge')}>Undo merge</Button>
         </div>
       ) : null}
-      {data.status === 'rejected' ? <Banner kind="ok">{CLOSED_COPY.rejected}</Banner> : null}
-      {data.status === 'unmerged' ? <Banner kind="ok">{CLOSED_COPY.unmerged}</Banner> : null}
-      {message ? <Banner kind="ok">{message}</Banner> : null}
       {error ? <Banner kind="error">{error}</Banner> : null}
       {dialog === 'confirm' ? (
         <ConfirmDialog

@@ -64,8 +64,8 @@ export function Overview() {
           <h2>Reviews completed</h2>
           {summary.isLoading ? <p>Loading summary.</p> : null}
           {summary.data ? <p className="stat">{summary.data.completed_reviews}</p> : null}
-          <p className="person-meta">Confirmed or kept separate</p>
-          <Link to="/reviews">View completed</Link>
+          <p className="person-meta">Merged or kept separate</p>
+          <Link to="/reviews?status=completed">View completed</Link>
         </section>
       </div>
       <section className="panel stack">

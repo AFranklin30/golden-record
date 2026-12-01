@@ -26,7 +26,7 @@ export function Exports() {
       link.click();
       URL.revokeObjectURL(url);
     } catch {
-      setError('The export could not be downloaded.');
+      setError('The server may be waking up. Please try again in a moment.');
     } finally {
       setPending(false);
     }
@@ -39,10 +39,20 @@ export function Exports() {
         lede="This file is the current live people in the organization. Merged-away records are not their own rows."
       />
       <Button type="button" disabled={pending} onClick={download}>{pending ? 'Preparing export' : 'Download CSV'}</Button>
-      {error ? <Banner kind="error">{error}</Banner> : null}
+      {error ? (
+        <Banner kind="empty">
+          {error}{' '}
+          <button type="button" disabled={pending} onClick={download}>Try again</button>
+        </Banner>
+      ) : null}
       <h2>Import history</h2>
       {history.isLoading ? <p>Loading history.</p> : null}
-      {history.isError ? <Banner kind="error">History could not be loaded.</Banner> : null}
+      {history.isError ? (
+        <Banner kind="empty">
+          The server may be waking up. Please try again in a moment.{' '}
+          <button type="button" onClick={() => history.refetch()}>Try again</button>
+        </Banner>
+      ) : null}
       {history.data && history.data.imports.length === 0 ? <Banner kind="empty">No imports yet.</Banner> : null}
       {history.data && history.data.imports.length > 0 ? (
         <div className="table-wrap">
