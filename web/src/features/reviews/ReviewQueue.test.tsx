@@ -122,6 +122,33 @@ describe('review queue', () => {
     expect(screen.getAllByText('Kept separate').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Merge undone').length).toBeGreaterThan(0);
   });
+
+  test('review queue header omits server score note and shows Confidence column in plain words', async () => {
+    const highId = '44444444-4444-4444-8444-444444444444';
+    const medId = '55555555-5555-4555-8555-555555555555';
+    const nullId = '66666666-6666-4666-8666-666666666666';
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, {
+      reviews: [
+        { ...review(pendingId, 'pending', 'Jane Doe', 'J Doe'), confidence_score: '0.300' },
+        { ...review(medId, 'pending', 'Sam Lee', 'S Lee'), confidence_score: 0.72 },
+        { ...review(highId, 'pending', 'Alex Kim', 'A Kim'), confidence_score: 0.91 },
+        { ...review(nullId, 'pending', 'Pat Cruz', 'P Cruz'), confidence_score: null },
+      ],
+    })));
+
+    renderQueue();
+    expect(await screen.findByText('These pairs may be the same person. Nothing merges until you confirm.')).toBeInTheDocument();
+    expect(screen.queryByText(/The score comes from the server/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Confidence' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Server score' })).not.toBeInTheDocument();
+    expect(screen.getByText('Low confidence')).toBeInTheDocument();
+    expect(screen.getByText('Medium confidence')).toBeInTheDocument();
+    expect(screen.getByText('High confidence')).toBeInTheDocument();
+    expect(screen.getByText('Not scored')).toBeInTheDocument();
+    expect(screen.queryByText('0.300')).not.toBeInTheDocument();
+    expect(screen.queryByText('0.72')).not.toBeInTheDocument();
+    expect(screen.queryByText('0.91')).not.toBeInTheDocument();
+  });
 });
 
 describe('review decision', () => {
