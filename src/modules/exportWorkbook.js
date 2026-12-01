@@ -63,7 +63,7 @@ function getExportColumns({ includeReviewColumns = true, includeGuardianEmail = 
 }
 
 function toCellValue(value, col) {
-  if (value === null || value === undefined || value === '') return '';
+  if (value === null || value === undefined || value === '') return null;
   if (col.numeric) {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : String(value);
@@ -139,7 +139,7 @@ async function buildFanExportWorkbook(records, { includeReviewColumns = true } =
       cell.border = {
         bottom: { style: 'thin', color: { argb: ROW_BORDER_COLOR } },
       };
-      if (col.numFmt && cell.value !== '') {
+      if (col.numFmt && cell.value !== null && cell.value !== '') {
         cell.numFmt = col.numFmt;
       }
     });

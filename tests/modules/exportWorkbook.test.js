@@ -1,6 +1,7 @@
 'use strict';
 
 const ExcelJS = require('exceljs');
+const JSZip = require('jszip');
 const {
   WORKSHEET_NAME,
   HEADER_FILL_COLOR,
@@ -171,6 +172,30 @@ describe('exportWorkbook', () => {
     ]);
     expect(headerValues).not.toContain('Guardian Email');
     expect(sheet.getRow(2).getCell(10).value).toBe('dfa34496-fb1d-4afa-aa2b-27357e4bfbe2');
+
+    // Empty cells must be truly blank (null), never an empty sharedString that renders as an index like '16'
+    expect(sheet.getRow(2).getCell(8).value).toBeNull(); // Merged From ID on row 2
+    expect(sheet.getRow(3).getCell(5).value).toBeNull(); // Review Status on row 3
+    expect(sheet.getRow(3).getCell(6).value).toBeNull(); // Confidence Score on row 3
+    expect(sheet.getRow(3).getCell(7).value).toBeNull(); // Matched Signals on row 3
+    expect(sheet.getRow(3).getCell(8).value).toBeNull(); // Merged From ID on row 3
+    expect(sheet.getRow(3).getCell(9).value).toBeNull(); // Matched With ID on row 3
+    expect(sheet.getRow(3).getCell(5).type).toBe(ExcelJS.ValueType.Null);
+    expect(sheet.getRow(3).getCell(8).type).toBe(ExcelJS.ValueType.Null);
+
+    // Inspect raw OOXML: zero empty <si><t></t></si> entries in sharedStrings.xml
+    // (which previously sat at index 16 and caused empty cells to render as '16')
+    // and empty cells must be self-closing <c r="..." s="..."/> with no t="s" or <v>.
+    const zip = await JSZip.loadAsync(buffer);
+    const sstXml = await zip.file('xl/sharedStrings.xml').async('string');
+    const sheetXml = await zip.file('xl/worksheets/sheet1.xml').async('string');
+    expect(sstXml).not.toMatch(/<si><t\s*\/>|<si><t><\/t><\/si>/);
+    expect(sheetXml).toMatch(/<c r="H2" s="\d+"\/>/);
+    expect(sheetXml).toMatch(/<c r="E3" s="\d+"\/>/);
+    expect(sheetXml).toMatch(/<c r="F3" s="\d+"\/>/);
+    expect(sheetXml).toMatch(/<c r="G3" s="\d+"\/>/);
+    expect(sheetXml).toMatch(/<c r="H3" s="\d+"\/>/);
+    expect(sheetXml).toMatch(/<c r="I3" s="\d+"\/>/);
   });
 
   test('handles empty record list with header-only sheet, frozen header, and filter', async () => {

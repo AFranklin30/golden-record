@@ -636,4 +636,136 @@ describe('GET /v1/export/fans', () => {
     expect(res.status).toBe(401);
   });
 
+  // ───────────────────────────────────────────────────────────────────────
+  // 18 — xlsx emits strictly one row per Record ID and truly blank empty cells
+  // ───────────────────────────────────────────────────────────────────────
+  test('18 — /v1/dashboard/exports/fans.xlsx emits one row per Record ID even after multi-identifier merges and leaves empty cells blank', async () => {
+    const survivor = await insertFan(orgId); fanIds.push(survivor);
+    const retired = await insertFan(orgId); fanIds.push(retired);
+    const solo = await insertFan(orgId); fanIds.push(solo);
+
+    // Give both records overlapping/distinct identifiers so confirming the merge
+    // leaves the survivor with multiple identifier_link rows per type (a Cartesian
+    // product in FAN_PROJECTION_QUERY).
+    await insertIdentifier(survivor, orgId, 'name', 'theo jordan');
+    await insertIdentifier(survivor, orgId, 'email', 'theo.jordan.1@example.com');
+    await insertIdentifier(survivor, orgId, 'dob', '1976-07-17');
+    await insertIdentifier(survivor, orgId, 'zip', '30301');
+
+    await insertIdentifier(retired, orgId, 'name', 'theo jordan');
+    await insertIdentifier(retired, orgId, 'email', 'theo.jordan.2@example.com');
+    await insertIdentifier(retired, orgId, 'dob', '1976-07-17');
+    await insertIdentifier(retired, orgId, 'zip', '60601');
+
+    await insertIdentifier(solo, orgId, 'name', 'oscar park');
+    await insertIdentifier(solo, orgId, 'email', 'oscar.park.1@example.com');
+
+    const conflictId = crypto.randomUUID();
+    conflictIds.push(conflictId);
+    await pool.query(
+      `INSERT INTO conflict_queue
+         (id, fan_id_a, fan_id_b, org_id, confidence_score, signals_matched, status, created_at)
+       VALUES ($1, $2, $3, $4, 0.300, $5::jsonb, 'pending', NOW())`,
+      [
+        conflictId,
+        survivor,
+        retired,
+        orgId,
+        JSON.stringify([{ signal: 'name_plus_dob', score: 0.3 }]),
+      ]
+    );
+
+    const opAgent = request.agent(app);
+    await opAgent.post('/v1/dashboard/session').send({ email: operatorEmail, password: operatorPassword });
+    const confirmRes = await opAgent.post(`/v1/dashboard/conflicts/${conflictId}/confirm`).send({});
+    expect(confirmRes.status).toBe(200);
+
+    const mergeRow = await pool.query(
+      `SELECT id FROM merge_history WHERE conflict_id = $1`, [conflictId]
+    );
+    mergeHistoryIds.push(...mergeRow.rows.map(r => r.id));
+
+    const res = await opAgent
+      .get('/v1/dashboard/exports/fans.xlsx')
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks = [];
+        response.on('data', (chunk) => chunks.push(chunk));
+        response.on('end', () => callback(null, Buffer.concat(chunks)));
+      });
+
+    expect(res.status).toBe(200);
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(res.body);
+    const sheet = workbook.getWorksheet('Golden Records');
+
+    const headers = sheet.getRow(1).values.slice(1);
+    const colIdx = (name) => headers.indexOf(name) + 1;
+
+    const recordIds = [];
+    let survivorRow = null;
+    let soloRow = null;
+    sheet.eachRow((row, rowNumber) => {
+      if (rowNumber === 1) return;
+      const id = row.getCell(colIdx('Record ID')).value;
+      recordIds.push(id);
+      if (id === survivor) survivorRow = row;
+      if (id === solo) soloRow = row;
+    });
+
+    // Strictly one row per live Record ID (no duplicate rows)
+    const liveCountRes = await pool.query(
+      `SELECT COUNT(*)::int AS count FROM fan WHERE org_id = $1 AND deleted_at IS NULL`,
+      [orgId]
+    );
+    expect(recordIds).toHaveLength(liveCountRes.rows[0].count);
+    expect(new Set(recordIds).size).toBe(recordIds.length);
+    expect(recordIds).not.toContain(retired);
+
+    // Merged survivor appears once with both emails & ZIPs preserved
+    expect(survivorRow).not.toBeNull();
+    const survivorEmail = survivorRow.getCell(colIdx('Email')).value;
+    expect(survivorEmail).toContain('theo.jordan.1@example.com');
+    expect(survivorEmail).toContain('theo.jordan.2@example.com');
+    const survivorZip = survivorRow.getCell(colIdx('ZIP Code')).value;
+    expect(survivorZip).toContain('30301');
+    expect(survivorZip).toContain('60601');
+    expect(survivorRow.getCell(colIdx('Merged From ID')).value).toBe(retired);
+    expect(survivorRow.getCell(colIdx('Review Status')).value).toBe('confirmed');
+
+    // Solo fan's empty cells are truly blank (null), not '16' or ''
+    expect(soloRow).not.toBeNull();
+    expect(soloRow.getCell(colIdx('Review Status')).value).toBeNull();
+    expect(soloRow.getCell(colIdx('Confidence Score')).value).toBeNull();
+    expect(soloRow.getCell(colIdx('Matched Signals')).value).toBeNull();
+    expect(soloRow.getCell(colIdx('Merged From ID')).value).toBeNull();
+    expect(soloRow.getCell(colIdx('Matched With ID')).value).toBeNull();
+
+    // export_run row_count matches the unique deduplicated row count
+    const runRow = await pool.query(
+      `SELECT row_count FROM export_run WHERE org_id = $1 ORDER BY started_at DESC LIMIT 1`,
+      [orgId]
+    );
+    expect(runRow.rows[0].row_count).toBe(recordIds.length);
+
+    // CSV export also emits strictly one row per live Record ID (no 16x join multiplication)
+    const csvRes = await opAgent.get('/v1/dashboard/exports/fans');
+    expect(csvRes.status).toBe(200);
+    const csvRows = parseCsv(csvRes.text);
+    expect(csvRows).toHaveLength(liveCountRes.rows[0].count);
+    expect(new Set(csvRows.map(r => r.fan_id)).size).toBe(csvRows.length);
+    const csvSurvivor = csvRows.find(r => r.fan_id === survivor);
+    expect(csvSurvivor).toBeDefined();
+    expect(csvSurvivor.email).toContain('theo.jordan.1@example.com');
+    expect(csvSurvivor.email).toContain('theo.jordan.2@example.com');
+    const csvSolo = csvRows.find(r => r.fan_id === solo);
+    expect(csvSolo).toBeDefined();
+    expect(csvSolo.review_status).toBe('');
+    expect(csvSolo.confidence_score).toBe('');
+    expect(csvSolo.signals_matched).toBe('');
+    expect(csvSolo.merged_from).toBe('');
+    expect(csvSolo.matched_with_fan_id).toBe('');
+  });
+
 });
