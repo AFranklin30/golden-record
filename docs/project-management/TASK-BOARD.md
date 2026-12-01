@@ -155,7 +155,8 @@ Still open (non-blocking for Sprint 4): advisory-lock call sites check (all 3 ca
 
 | ID | Description | Priority | Status | Size | Evidence / Acceptance |
 |---|---|---|---|---|---|
-| S4-02 | Demo UI polish (7 display-only frontend fixes: deduplicated merged field values, single post-action status banner, hide empty post-merge New record column, plain-language review header with confidence in words, consistent plain status labels, friendly Exports wake-up/retry banner, and "View completed" opening merged/kept separate/merge undone together). | P1 | COMPLETED Nov 30, 2026 | S | PR #30 (`s4-02-demo-ui-polish`, open against `main`). Vitest: 12 files, 47 passed. Jest (`--runInBand`): 47 suites, 753 passed, 1 skipped (754 total). No engine, API shape, or schema changes. |
+| S4-02 | Demo UI polish (7 display-only frontend fixes: deduplicated merged field values, single post-action status banner, hide empty post-merge New record column, plain-language review header with confidence in words, consistent plain status labels, friendly Exports wake-up/retry banner, and "View completed" opening merged/kept separate/merge undone together). | P1 | COMPLETED Nov 30, 2026 | S | PR #30 (`s4-02-demo-ui-polish`, merged to `main`). Vitest: 12 files, 47 passed. Jest (`--runInBand`): 47 suites, 753 passed, 1 skipped (754 total). No engine, API shape, or schema changes. |
+| S4-02b | Review queue list wording follow-up: rename "Server score" column to "Confidence" using `confidenceLabel` plain words (`Low confidence`, `Medium confidence`, `High confidence`, `Not scored`), and simplify the Review queue header copy. | P1 | COMPLETED Nov 30, 2026 | XS | PR #31 (`s4-02b-review-queue-wording`, open against `main`). Vitest: 12 files, 48 passed. Jest (`--runInBand`): 47 suites, 753 passed, 1 skipped (754 total). No engine, API shape, or schema changes. |
 
 ## Counts
 
@@ -165,4 +166,4 @@ Sprint 1.5: 9 tasks. 7 COMPLETED in Sprint 1.5 (S1.5-01 to S1.5-06, S1.5-08); 2 
 Pulled forward (operator authorization): 3 tasks. 2 COMPLETED (AUTH-01, AUTH-02). 1 NOT STARTED (AUTH-03).
 Sprint 2: 8 tasks, 8 COMPLETED (S2-00 through S2-06b). COMPLETED Nov 28, 2026.
 Sprint 3: 5 tasks, 5 COMPLETED (S3-01 through S3-05). COMPLETED Nov 28, 2026; recommend **PROCEED to Sprint 4** pending Aaron's approval. Backlog: 5 items (`BL-01`, `BL-05` P2; `BL-02`, `BL-03`, `BL-04` P3).
-Sprint 4: S4-02 COMPLETED Nov 30, 2026 (PR #30 open against `main`).
+Sprint 4: S4-02 (PR #30, merged) and S4-02b (PR #31, open against `main`) COMPLETED Nov 30, 2026.
