@@ -160,6 +160,61 @@ function formatSignals(value) {
   return String(value);
 }
 
+function collapseFanRowsForXlsx(rows, mergedFromByFanId, conflictByFanId, includeReviewColumns) {
+  const IDENTIFIER_FIELDS = [
+    ['name', 'name_last_seen_at'],
+    ['email', 'email_last_seen_at'],
+    ['dob', 'dob_last_seen_at'],
+    ['zip', 'zip_last_seen_at'],
+    ['guardian_email', 'guardian_email_last_seen_at'],
+  ];
+
+  const byFanId = new Map();
+  for (const row of rows) {
+    let entry = byFanId.get(row.id);
+    if (!entry) {
+      entry = {
+        fan_id: row.id,
+        identifiers: Object.fromEntries(IDENTIFIER_FIELDS.map(([field]) => [field, new Map()])),
+      };
+      byFanId.set(row.id, entry);
+    }
+
+    for (const [field, tsField] of IDENTIFIER_FIELDS) {
+      const raw = row[field];
+      if (raw === null || raw === undefined || raw === '') continue;
+      const val = String(raw);
+      const ts = row[tsField] ? new Date(row[tsField]).getTime() : 0;
+      const existingTs = entry.identifiers[field].get(val);
+      if (existingTs === undefined || ts > existingTs) {
+        entry.identifiers[field].set(val, Number.isFinite(ts) ? ts : 0);
+      }
+    }
+  }
+
+  const records = [];
+  for (const entry of byFanId.values()) {
+    const conflict = includeReviewColumns ? conflictByFanId.get(entry.fan_id) : null;
+    const record = {
+      fan_id: entry.fan_id,
+      merged_from: mergedFromByFanId.get(entry.fan_id) || null,
+      confidence_score: conflict ? conflict.confidence_score : null,
+      signals_matched: conflict ? conflict.signals_matched : null,
+      matched_with_fan_id: conflict ? conflict.matched_with_fan_id : null,
+      review_status: conflict ? conflict.review_status : null,
+    };
+
+    for (const [field] of IDENTIFIER_FIELDS) {
+      const entries = Array.from(entry.identifiers[field].entries());
+      entries.sort((a, b) => b[1] - a[1]);
+      record[field] = entries.length > 0 ? entries.map(([val]) => val).join('; ') : null;
+    }
+
+    records.push(record);
+  }
+  return records;
+}
+
 router.get('/v1/export/fans', async (req, res) => {
   // RECEIVE
   const org_id       = req.context.org_id;
@@ -226,22 +281,12 @@ router.get('/v1/export/fans', async (req, res) => {
     const isoDate = new Date().toISOString().slice(0, 10);
 
     if (format === 'xlsx') {
-      const records = fanResult.rows.map((row) => {
-        const conflict = includeReviewColumns ? conflictByFanId.get(row.id) : null;
-        return {
-          fan_id: row.id,
-          name: row.name,
-          email: row.email,
-          dob: row.dob,
-          zip: row.zip,
-          guardian_email: row.guardian_email,
-          merged_from: mergedFromByFanId.get(row.id),
-          confidence_score: conflict && conflict.confidence_score,
-          signals_matched: conflict && conflict.signals_matched,
-          matched_with_fan_id: conflict && conflict.matched_with_fan_id,
-          review_status: conflict && conflict.review_status,
-        };
-      });
+      const records = collapseFanRowsForXlsx(
+        fanResult.rows,
+        mergedFromByFanId,
+        conflictByFanId,
+        includeReviewColumns
+      );
 
       const xlsxBuffer = await buildFanExportXlsxBuffer(records, { includeReviewColumns });
 
