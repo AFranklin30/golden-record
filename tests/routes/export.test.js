@@ -759,6 +759,13 @@ describe('GET /v1/export/fans', () => {
     expect(csvSurvivor).toBeDefined();
     expect(csvSurvivor.email).toContain('theo.jordan.1@example.com');
     expect(csvSurvivor.email).toContain('theo.jordan.2@example.com');
+    const csvSolo = csvRows.find(r => r.fan_id === solo);
+    expect(csvSolo).toBeDefined();
+    expect(csvSolo.review_status).toBe('');
+    expect(csvSolo.confidence_score).toBe('');
+    expect(csvSolo.signals_matched).toBe('');
+    expect(csvSolo.merged_from).toBe('');
+    expect(csvSolo.matched_with_fan_id).toBe('');
   });
 
 });
